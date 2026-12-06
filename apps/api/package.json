@@ -25,6 +25,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@rlw/importers": "workspace:*",
     "@types/pg": "^8.23.1",
     "tsup": "^9.0.0"
   }

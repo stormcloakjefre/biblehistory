@@ -459,3 +459,145 @@ input {
 .device-check li[data-ok="false"] .mark {
   color: #b7892d;
 }
+
+/* ------------------------------------------------------------ reader pane */
+.reader {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.reader-bar {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.reader-bar select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 10rem;
+  padding: 0.3rem 0.4rem;
+  font: inherit;
+}
+
+.reader-text {
+  flex: 1;
+  overflow: auto;
+  padding: 1.5rem 2rem 3rem;
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  line-height: 1.65;
+  max-width: 48rem;
+}
+
+.reader-text[lang="hbo"] {
+  direction: rtl;
+  font-size: 1.35rem;
+}
+
+.reader-heading {
+  font-size: 1.05rem;
+  margin: 1.6rem 0 0.4rem;
+}
+
+.reader-p {
+  margin: 0 0 0.8rem;
+}
+
+.reader-p.poetry {
+  padding-inline-start: 1.5rem;
+  margin-bottom: 0.2rem;
+}
+
+.verse-num {
+  font-family: var(--sans, system-ui);
+  font-size: 0.62em;
+  color: var(--muted);
+  margin-inline-end: 0.2em;
+}
+
+.note-mark {
+  color: var(--accent);
+  cursor: help;
+  font-size: 0.7em;
+  padding: 0 0.1em;
+}
+
+.page-mark {
+  font-family: var(--sans, system-ui);
+  font-size: 0.7rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 0.25em;
+  margin: 0 0.3em;
+  vertical-align: 0.15em;
+}
+
+.m-italic {
+  font-style: italic;
+}
+.m-bold {
+  font-weight: 600;
+}
+.m-added {
+  font-style: italic;
+  color: var(--muted);
+}
+.m-woj {
+  color: #8a2a2a;
+}
+.m-divine {
+  font-variant: small-caps;
+}
+.m-sup {
+  vertical-align: super;
+  font-size: 0.7em;
+}
+.m-scripture {
+  text-decoration: underline dotted var(--muted);
+}
+
+.reader-credit {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-family: var(--sans, system-ui);
+  font-size: 0.8rem;
+  color: var(--muted);
+  direction: ltr;
+}
+
+/* Parallel-passage references under a heading (USFM \r) and descriptive titles (\d). */
+.reader-heading.h-r,
+.reader-heading.h-d {
+  font-weight: normal;
+  font-style: italic;
+  font-size: 0.9rem;
+  color: var(--muted);
+  margin-top: -0.2rem;
+}
+
+button.note-mark {
+  border: 0;
+  background: none;
+  padding: 0 0.15em;
+  vertical-align: super;
+  line-height: 1;
+}
+
+.note-body {
+  display: inline;
+  font-family: var(--sans, system-ui);
+  font-size: 0.82rem;
+  color: var(--muted);
+  background: var(--bg, #f6f3ec);
+  border-radius: 3px;
+  padding: 0.1em 0.4em;
+  margin: 0 0.25em;
+}

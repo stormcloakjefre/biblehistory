@@ -857,12 +857,35 @@ only describing it.
   types (highlights, bookmarks, projects) join the same pull/push path when
   their features land. One known limit: the local database can be open in one
   tab at a time. A second tab says so rather than risk diverging copies.
+* **1.1** is in place. `packages/importers` reads USFM (eBible.org zips) and
+  ThML (CCEL), and loads ten editions in one transaction each, as the schema
+  owner: KJV, WEB, BSB, Brenton, Robinson-Pierpont 2018, SBLGNT, the Hebrew
+  Masoretic Text, and NPNF¹ 7, NPNF¹ 14 and NPNF² 7 (owner-private). Each
+  edition records its rights basis and credit line. A snapshot of the source's
+  terms at download time is kept with the content-addressed original.
+  Corrections to the plan, from the sources themselves:
+  * eBible's `grcbyz` is the 1904 Patriarchal text, so Robinson-Pierpont comes
+    from `grcmt` (the 2018 edition, unaccented).
+  * eBible's Hebrew (`hbo`) is described only as "following the Masoretic
+    Text", without naming the edition. It is imported under that description,
+    not as WLC.
+  * Each edition keeps its own versification (KJV, MT, LXX). Brenton follows
+    Septuagint numbering, and lettered verse parts such as Gen 31:50a are
+    their own passages. Mapping between schemes (so a highlight in Ps 51 KJV
+    finds Ps 50 LXX) is deferred to milestone 1.2.
+
+  Re-importing a source whose text has changed is refused until anchor
+  reconciliation (§4.4) exists. Re-running an unchanged import does nothing. A
+  minimal reader (edition, section and previous/next, with notes, printed
+  page numbers and the credit line) fills the left pane. The full reader is
+  1.2. The Python worker is not needed yet: structured sources import in
+  TypeScript, and OCR arrives in Phase 3.
 
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |
 | 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** Includes an early on-iPad check of Home Screen install, offline storage and screen wake lock. | 1.0 |
-| 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton), ThML importer for the private CCEL NPNF volumes, rights metadata + terms snapshots, `bible_book` + versification data | 1.0 |
+| 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, Hebrew MT, Brenton), ThML importer for the private CCEL NPNF volumes, rights metadata + terms snapshots, `bible_book` + versification data | 1.0 |
 | 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
 | 1.3 Anchors | `@app/core` anchor library (DOM ⇄ passage ⇄ code points) with exhaustive tests (overlaps, multi-passage, astral and combining characters) | 1.2 |
 | 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search (all working offline) | 1.3, 1.0b |
@@ -939,7 +962,7 @@ All Phase 0 questions are settled:
 | Hosting | Cheap and reliable | One ≈ $5–7/month VPS + off-site backups (§2.2, §2.4) |
 | Texts | No paid licences; public domain + open licences, handled correctly | Rights rules enforced by the database (§4.5) |
 | CCEL (Church Fathers) | Used under CCEL's non-profit terms; no separate request | Owner-private editions with CCEL credited; revisit only when inviting the first user (§4.5) |
-| First import | KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton LXX; NPNF¹ 7, NPNF¹ 14, NPNF² 7 | Milestone 1.1 |
+| First import | KJV, WEB, BSB, Robinson-Pierpont 2018, SBLGNT, Hebrew MT (eBible), Brenton LXX; NPNF¹ 7, NPNF¹ 14, NPNF² 7 | Milestone 1.1 |
 | AI | Groq free tier first; Claude Haiku 5.5 when limits are hit, automatically, within **$2/month**; per-user metering | `ai.route` + `ai.budget` (default $2, `ask_before_paid = false`) + `ai.usage` (§6.6) |
 | Offline | Reading by download; writing offline always | Local-first PWA with sync (§2.5), built in Phase 1 |
 | Devices | Laptop + iPad | iPad split screen in landscape, Home Screen install, **preaching mode** (§2.6) |

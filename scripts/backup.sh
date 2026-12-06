@@ -39,3 +39,12 @@ rclone delete --min-age 366d "${remote}monthly/"
 
 ls -1t "$LOCAL_DIR"/rlw-*.dump | tail -n +8 | xargs -r rm --
 echo "backup complete: ${remote}daily/$(basename "$file")"
+
+# Library files (imported originals, terms snapshots, later uploads) are
+# content-addressed and never change, so an incremental copy is enough and
+# nothing is ever deleted off-site.
+FILES_DIR=${FILES_DIR:-$(docker volume inspect --format '{{ .Mountpoint }}' rlw_library_files 2>/dev/null || true)}
+if [ -n "$FILES_DIR" ] && [ -d "$FILES_DIR" ]; then
+  rclone copy --immutable "$FILES_DIR" "${remote}files/"
+  echo "library files copied to ${remote}files/"
+fi

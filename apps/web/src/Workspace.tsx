@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { DeviceCheck } from './DeviceCheck.tsx';
+import { ReaderPane } from './reader/ReaderPane.tsx';
 import { SyncBadge } from './SyncBadge.tsx';
 import { useSession } from './session.ts';
 import { WritingPane } from './writing/WritingPane.tsx';
@@ -50,13 +51,7 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
         onLayoutChanged={layout.onLayoutChanged}
       >
         <Panel id="reader" minSize="20" defaultSize="55">
-          <section className="pane" aria-label="Source reader">
-            <h2>Library</h2>
-            <p className="muted">
-              The source reader opens here: Scripture and the Fathers, with your place, bookmarks
-              and highlights.
-            </p>
-          </section>
+          <ReaderPane />
         </Panel>
         <Separator className="separator" />
         <Panel id="writing" minSize="20" defaultSize="45">

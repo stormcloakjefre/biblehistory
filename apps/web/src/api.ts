@@ -53,3 +53,65 @@ export async function login(email: string, password: string): Promise<User> {
 export function logout(): Promise<void> {
   return request('POST', '/api/auth/logout');
 }
+
+// ------------------------------------------------------------ library (reader)
+
+export interface Edition {
+  id: string;
+  title: string;
+  abbreviation: string | null;
+  language: string;
+  versification: string | null;
+  license_status: string;
+  license_name: string | null;
+  license_url: string | null;
+  rights_note: string | null;
+  attribution_text: string | null;
+  text_locked: boolean;
+  source_url: string | null;
+  private: boolean;
+  work_title: string;
+  work_kind: string;
+}
+
+export interface Section {
+  id: string;
+  parent_id: string | null;
+  kind: string;
+  label: string | null;
+  title: string | null;
+  canon_ref: string | null;
+  has_text: boolean;
+}
+
+export interface Markup {
+  start: number;
+  end: number;
+  type: string;
+  attrs?: Record<string, string>;
+}
+
+export interface Passage {
+  id: string;
+  passage_key: string;
+  kind: 'verse' | 'paragraph' | 'heading' | 'line' | 'note' | 'block';
+  text: string;
+  markup: Markup[];
+  text_version: number;
+  page_start: number | null;
+  page_end: number | null;
+  page_breaks: { offset: number; page_index: number }[];
+  canon_ref: string | null;
+}
+
+export const fetchEditions = () =>
+  request<{ editions: Edition[] }>('GET', '/api/library/editions').then((r) => r.editions);
+export const fetchSections = (editionId: string) =>
+  request<{ sections: Section[] }>('GET', `/api/library/editions/${editionId}/sections`).then(
+    (r) => r.sections,
+  );
+export const fetchPassages = (editionId: string, sectionId: string) =>
+  request<{ passages: Passage[]; pages: Record<string, string | null> }>(
+    'GET',
+    `/api/library/editions/${editionId}/sections/${sectionId}/passages`,
+  );

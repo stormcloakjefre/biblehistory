@@ -199,6 +199,7 @@ export interface LibraryEdition {
   acquired_at: Timestamp | null;
   acquisition_note: string | null;
   attribution_text: string | null;
+  catalogue_key: string | null;
   created_at: Generated<Timestamp>;
   csl: Generated<Json>;
   edition_statement: string | null;
