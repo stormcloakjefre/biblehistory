@@ -1,12 +1,11 @@
 -- =============================================================================
--- Personal Research Library & Writing Workspace — reference schema (Phase 0)
+-- Personal Research Library & Writing Workspace — schema
 --
 -- PostgreSQL 16+, extensions: pg_trgm, unaccent, btree_gist, vector (pgvector).
 --
--- This file is the *architecture* schema: it exists to prove that the
--- source-location / citation model holds together. It is exercised by
--- db/validation/scenarios.sql. The production schema will be generated from
--- the ORM (Drizzle) definitions in Phase 1 and must stay equivalent to this.
+-- Migration 0001: the Phase 0 architecture schema, validated by
+-- db/validation/scenarios.sql. Migrations are the source of truth for the
+-- database; never edit one that has been applied anywhere, add a new one.
 --
 -- Layering (one Postgres schema per layer, never blurred):
 --   core     users

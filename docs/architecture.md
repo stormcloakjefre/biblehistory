@@ -1,14 +1,15 @@
 # Research Library & Writing Workspace — Phase 0 Architecture
 
-Status: **accepted (Phase 0 merged); revision 4**. It includes the owner's
+Status: **accepted (Phase 0 merged); revision 5** (Phase 1 under way: §7). It includes the owner's
 decisions: cheap and reliable hosting; public-domain and properly attributed
 open-licence texts only; Groq's free tier first, then Claude Haiku within a
 per-user monthly limit; offline reading by download and offline writing
 always; a single user now, with gated, private, invitation-only workspaces
 later; personal document uploads; laptop + iPad, with a clean full-screen
 mode for preaching from the iPad; a $2/month AI limit; and CCEL texts used
-under CCEL's non-profit terms. No product features have been built. The schema in
-[`db/schema.sql`](../db/schema.sql) is executable, and
+under CCEL's non-profit terms. The schema lives in
+[`db/migrations/`](../db/migrations/) (it began as `db/schema.sql`, now
+migration 0001), and
 [`db/validation/scenarios.sql`](../db/validation/scenarios.sql) shows that the
 source-location, citation and offline-sync model holds up under the hard cases
 (17 scenarios, 55 checks, all passing on PostgreSQL 16 + pgvector).
@@ -47,7 +48,8 @@ nothing to migrate or stay compatible with, so every recommendation below is a
 fresh choice. That freedom also means the first Phase 1 task is project
 scaffolding (§7).
 
-This branch adds only:
+Phase 0 added only the following (`db/schema.sql` has since become
+`db/migrations/0001_initial_schema.sql`; §2.3 shows the Phase 1 layout):
 
 ```
 docs/architecture.md          this document
@@ -100,11 +102,11 @@ README.md
 | Reader highlights | CSS Custom Highlight API (`CSS.highlights`) | Paints arbitrary ranges without mutating the DOM, so overlapping highlights never fight over `<span>` nesting. Shipped in all current engines; a `<mark>` fallback is easy. | Wrapping text in spans (breaks on overlaps) |
 | PDF view | pdf.js, with our own text layer for OCR pages | Shows the original page image. Highlights are drawn from stored line boxes. | — |
 | API | Node 22 + Fastify (or Hono), Zod-validated routes | Same language as the client, so anchor and reference code is shared rather than written twice. | Separate Python API (two domain models) |
-| ORM / migrations | Drizzle | SQL-first, so it can express composite FKs, generated columns, GiST/GIN indexes, RLS. | Prisma (weak at Postgres-specific features used here) |
+| Queries / migrations | Plain SQL migrations (`db/migrations`, own small runner) + Kysely, with types generated from the live schema (`kysely-codegen`) | The schema depends on triggers, RLS policies, generated columns, exclusion constraints and security-definer functions, which no ORM schema DSL expresses fully. Writing migrations in SQL keeps the SQL the source of truth; generating types from it means queries are still type-checked, and CI fails if the types fall behind. | Drizzle (the Phase 0 pick: would have meant keeping a second TS copy of the schema in step with the SQL); Prisma (weak at Postgres-specific features used here) |
 | Database | PostgreSQL 16 + pgvector + pg_trgm + unaccent + btree_gist | One store to back up. Transactional consistency between text, annotations and indexes. Full-text and vector search are good enough for a personal library (§5). | SQLite (weaker concurrency and RLS; reasonable for a future offline mode); separate search engine on day one (another moving part) |
 | Jobs | Postgres-backed queue (`pg-boss` or `graphile-worker`) | No Redis. Jobs commit atomically with the data they produce. | BullMQ/Redis |
 | Ingestion | Python worker: PyMuPDF, OCRmyPDF + Tesseract 5 (`eng`, `grc`, `lat`, `heb`), `ebooklib`, `lxml` | The PDF/OCR/EPUB ecosystem is far stronger in Python. It talks to the API only through the database and object storage. | Node PDF libraries (weaker text geometry) |
-| Auth | Self-hosted library (e.g. Better Auth): passkeys + password + TOTP | Private data, no third-party identity store needed. Multi-user-ready schema from day one. | Hosted auth (fine too; one more processor of personal data) |
+| Auth | Own minimal server-side sessions: argon2id passwords, a random cookie token stored only as a SHA-256 hash, sliding 30-day expiry, sign-in rate limit. The app's DB role reaches credentials and sessions only through security-definer functions. Passkeys and TOTP later. | Private data, no third-party identity store. With one owner and invite-only members, a library's sign-up, OAuth and email flows are surface without benefit, and its tables would sit outside the RLS model. | Better Auth (the Phase 0 pick; reconsider when passkeys arrive); hosted auth (one more processor of personal data) |
 | Offline store | SQLite compiled to WASM, persisted in the Origin Private File System | Same query model as the server, FTS5 for offline search, handles a few hundred MB comfortably. | IndexedDB + a JS search index (works, but two data models) |
 | Sync | Own change-log sync (§2.5) + Yjs for document bodies (Tiptap's Yjs extension) | One user, a few devices: a small explicit protocol is easier to reason about than a sync service to run on a $5 server. | PowerSync / ElectricSQL / Zero (good products; another service to host; reconsider if multi-user collaboration arrives) |
 | Hosting | One small VPS (≈ $5–7/month class: Hetzner, DigitalOcean, Vultr), Docker Compose: Caddy (automatic HTTPS) + API + Postgres + worker | Cheapest reliable option at this size. The library (all ANF/NPNF + several Bibles + embeddings) is a few GB, beyond most free database tiers. | Free managed tiers (too small; some pause when idle); managed Postgres (reliable but 3× the cost) |
@@ -118,10 +120,13 @@ packages/core       domain logic shared by web + api:
                       anchors (DOM ⇄ passage offsets, code points ⇄ UTF-16),
                       reference parsing ("Jn 3:5", "Aug. Tract. 12.5"),
                       citation formatting, ProseMirror schema
-packages/db         Drizzle schema + migrations (must match db/schema.sql)
+packages/db         migration runner, Kysely client, generated table types
 workers/ingest      Python ingestion / OCR worker
 importers/          one-off structured-text importers (OSIS/USFM, ThML, TEI)
-db/                 reference schema + validation scenarios
+db/migrations       numbered SQL migrations (the schema's source of truth)
+db/validation       model validation scenarios, run against the migrations
+deploy/             Docker Compose, Caddy, Dockerfiles
+scripts/            backup / restore
 docs/
 ```
 
@@ -831,9 +836,15 @@ only describing it.
 
 ### Phase 1: core library and split-screen reader
 
+**Progress.** 1.0 is in place except for two parts: the Python ingestion
+worker (it arrives with the first import, 1.1) and a first deployment to a real
+VPS ([operations guide](operations.md)). Done: the monorepo, CI, SQL migrations
+with generated types, owner sign-in with row-level security tested end to end,
+the split-pane web shell, the Compose stack, and backup/restore scripts.
+
 | Milestone | Contents | Depends on |
 |---|---|---|
-| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, Drizzle schema matching `db/schema.sql` | — |
+| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |
 | 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** Includes an early on-iPad check of Home Screen install, offline storage and screen wake lock. | 1.0 |
 | 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton), ThML importer for the private CCEL NPNF volumes, rights metadata + terms snapshots, `bible_book` + versification data | 1.0 |
 | 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
