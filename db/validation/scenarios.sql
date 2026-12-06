@@ -279,8 +279,8 @@ insert into writing.document (id, user_id, kind, title, status, content) values
       {"type":"citation","attrs":{"citationId":"80000000-0000-0000-0000-000000000001"}}]}]}'),
   ('91000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'chapter', 'Chapter 1', 'drafting',
    '{"type":"doc","content":[]}');
-insert into writing.project_item (project_id, sort_key, document_id) values
-  ('90000000-0000-0000-0000-000000000001', 'a0', '91000000-0000-0000-0000-000000000001');
+insert into writing.project_item (user_id, project_id, sort_key, document_id) values
+  ('a0000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001', 'a0', '91000000-0000-0000-0000-000000000001');
 insert into writing.document_citation values ('91000000-0000-0000-0000-000000000001', '80000000-0000-0000-0000-000000000001', 1);
 
 -- Reorganise: sermon moved to the book project, and its paragraph moved into Chapter 1.
@@ -320,18 +320,18 @@ select pg_temp.check(
 insert into writing.document (id, user_id, kind, note_kind, title, content_text) values
   ('91000000-0000-0000-0000-000000000003', 'a0000000-0000-0000-0000-000000000001', 'note', 'connection',
    'Water and Spirit / baptismal reading', 'Augustine reads John 3:5 sacramentally; compare Tertullian De Baptismo.');
-insert into writing.project_item (project_id, sort_key, role, document_id) values
-  ('90000000-0000-0000-0000-000000000001', 'b0', 'research', '91000000-0000-0000-0000-000000000003'),
-  ('90000000-0000-0000-0000-000000000002', 'b0', 'research', '91000000-0000-0000-0000-000000000003');
-insert into writing.project_item (project_id, sort_key, role, bookmark_id) values
-  ('90000000-0000-0000-0000-000000000001', 'c0', 'research', '70000000-0000-0000-0000-000000000001'),
-  ('90000000-0000-0000-0000-000000000002', 'c0', 'research', '70000000-0000-0000-0000-000000000001');
+insert into writing.project_item (user_id, project_id, sort_key, role, document_id) values
+  ('a0000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001', 'b0', 'research', '91000000-0000-0000-0000-000000000003'),
+  ('a0000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'b0', 'research', '91000000-0000-0000-0000-000000000003');
+insert into writing.project_item (user_id, project_id, sort_key, role, bookmark_id) values
+  ('a0000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001', 'c0', 'research', '70000000-0000-0000-0000-000000000001'),
+  ('a0000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000002', 'c0', 'research', '70000000-0000-0000-0000-000000000001');
 select pg_temp.check((select count(distinct project_id) = 2 from writing.project_item
                        where document_id = '91000000-0000-0000-0000-000000000003'),
   'one note row, listed in two projects') \gset
 select pg_temp.rejects($$
-  insert into writing.project_item (project_id, sort_key, document_id, bookmark_id)
-  values ('90000000-0000-0000-0000-000000000001', 'z', '91000000-0000-0000-0000-000000000003', '70000000-0000-0000-0000-000000000001')$$,
+  insert into writing.project_item (user_id, project_id, sort_key, document_id, bookmark_id)
+  values ('a0000000-0000-0000-0000-000000000001', '90000000-0000-0000-0000-000000000001', 'z', '91000000-0000-0000-0000-000000000003', '70000000-0000-0000-0000-000000000001')$$,
   'project item pointing at two things at once (exclusive arc)') \gset
 
 \echo
@@ -462,6 +462,62 @@ select pg_temp.check(
   (select passage_key = 'John.3.5' from study.reading_position r join library.passage p on p.id = r.passage_id
     where r.user_id = 'a0000000-0000-0000-0000-000000000001' and r.edition_id = '20000000-0000-0000-0000-00000000000a'),
   'resume position is John 3:5 (upsert, not duplicated)') \gset
+
+\echo
+\echo '== S14 Offline sync: a device catches up from its last rev, including deletes =='
+select coalesce(max(rev), 0) as device_rev from core.change_log
+ where user_id = 'a0000000-0000-0000-0000-000000000001' \gset
+-- meanwhile, on another device: a new note, an edited bookmark, a deleted project item
+insert into writing.document (id, user_id, kind, note_kind, title) values
+  ('91000000-0000-0000-0000-000000000004', 'a0000000-0000-0000-0000-000000000001', 'note', 'question', 'Is "water" baptism here?');
+update study.bookmark set title = 'New birth dialogue (Jn 3:3–5)' where id = '70000000-0000-0000-0000-000000000001';
+delete from writing.project_item where bookmark_id = '70000000-0000-0000-0000-000000000001'
+   and project_id = '90000000-0000-0000-0000-000000000002';
+-- another user's activity must never reach this device
+insert into writing.document (user_id, kind, title) values ('b0000000-0000-0000-0000-000000000002', 'note', 'B''s note');
+
+select table_name, op, count(*) from core.change_log
+ where user_id = 'a0000000-0000-0000-0000-000000000001' and rev > :device_rev
+ group by 1, 2 order by 1, 2;
+select pg_temp.check(
+  (select array_agg(table_name || ':' || op order by table_name) =
+          array['study.bookmark:U', 'writing.document:I', 'writing.project_item:D']
+     from (select distinct table_name, op from core.change_log
+            where user_id = 'a0000000-0000-0000-0000-000000000001' and rev > :device_rev) c),
+  'pull since last rev returns exactly: new note, edited bookmark, deleted project item') \gset
+set role app;
+set app.user_id = 'a0000000-0000-0000-0000-000000000001';
+select pg_temp.check((select count(*) = 0 from core.change_log where user_id <> 'a0000000-0000-0000-0000-000000000001'),
+  'change log is row-level secured: other users'' changes are invisible') \gset
+reset role; reset app.user_id;
+
+\echo
+\echo '== S15 Highlight made offline on a downloaded copy that was corrected meanwhile =='
+-- Device downloaded the scanned edition at passage text_version 1 ("…of tbe Spirit…").
+-- The server copy has since been corrected to version 2 (S4). The device now uploads
+-- a highlight it made offline against version 1.
+insert into study.anchor (id, user_id, edition_id, start_passage_id, start_offset, end_passage_id, end_offset,
+                          exact, start_text_version, end_text_version)
+values ('50000000-0000-0000-0000-00000000000f', 'a0000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-00000000000e',
+        '40000000-0000-0000-0000-00000000e001', 6, '40000000-0000-0000-0000-00000000e001', 19,
+        'born of water', 1, 1);
+select pg_temp.check(true, 'offline highlight against an outdated text version is accepted, not lost') \gset
+select pg_temp.check((select status = 'needs_review' from study.anchor where id = '50000000-0000-0000-0000-00000000000f'),
+  '…and flagged needs_review rather than trusted') \gset
+-- the regular re-anchoring job then finds the unchanged words in the corrected text
+update study.anchor a
+   set start_offset = strpos(p.text, a.exact) - 1, end_offset = strpos(p.text, a.exact) - 1 + char_length(a.exact),
+       status = 'reanchored'
+  from library.passage p
+ where a.id = '50000000-0000-0000-0000-00000000000f' and p.id = a.start_passage_id;
+select pg_temp.check((select status = 'reanchored' and start_offset = 12 and start_text_version = 2
+                        from study.anchor where id = '50000000-0000-0000-0000-00000000000f'),
+  're-anchoring moves it onto the same words in the corrected text (offset 6 → 12, version 1 → 2)') \gset
+select pg_temp.rejects($$
+  insert into study.anchor (user_id, edition_id, start_passage_id, start_offset, end_passage_id, end_offset, exact)
+  values ('a0000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-00000000000e',
+          '40000000-0000-0000-0000-00000000e001', 6, '40000000-0000-0000-0000-00000000e001', 19, 'born of rater')$$,
+  'an up-to-date anchor with wrong text is still rejected') \gset
 
 \echo
 \echo 'ALL SCENARIOS PASSED'

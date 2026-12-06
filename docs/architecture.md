@@ -1,10 +1,13 @@
 # Research Library & Writing Workspace — Phase 0 Architecture
 
-Status: **proposal for review**. No product features have been built. The
-schema in [`db/schema.sql`](../db/schema.sql) is executable, and
+Status: **proposal for review, revision 2** (updated with the owner's
+decisions: cheap and reliable hosting, public-domain texts only, a free or
+low-cost AI tier, offline reading by download, and writing that always works
+offline). No product features have been built. The schema in
+[`db/schema.sql`](../db/schema.sql) is executable, and
 [`db/validation/scenarios.sql`](../db/validation/scenarios.sql) shows that the
-source-location and citation model holds up under the hard cases (31 checks,
-all passing on PostgreSQL 16 + pgvector).
+source-location, citation and offline-sync model holds up under the hard cases
+(15 scenarios, 37 checks, all passing on PostgreSQL 16 + pgvector).
 
 ---
 
@@ -12,13 +15,16 @@ all passing on PostgreSQL 16 + pgvector).
 
 | Decision | Recommendation |
 |---|---|
-| Shape | Web app: desktop-first, responsive single-pane on mobile. One private deployment. |
+| Shape | **Installable web app (PWA)**: desktop-first, single pane on mobile. Works offline: **writing always**, reading for any source you download. |
+| Hosting | One small VPS (≈ $5–7/month) running Docker Compose, with nightly off-site backups. Offline-first means a server outage never stops you working. |
 | Language | TypeScript end-to-end (UI, API, shared domain library). Python only for the document-ingestion worker (Phase 3). |
-| Database | **PostgreSQL 16** as the single system of record: relational data, full-text search, trigram fuzzy search, vector search (pgvector), job queue. |
-| Files | S3-compatible object storage, content-addressed (`sha256/…`), originals immutable. |
+| Database | **PostgreSQL 16** on the server as the single system of record: relational data, full-text search, trigram fuzzy search, vector search (pgvector), job queue. **SQLite (WASM)** on each device holds your notes, writing and downloaded sources. |
+| Sync | Per-user change log (pull since the last revision) + queued offline writes. Document bodies use **Yjs** so offline edits on two devices merge. |
+| Files | Content-addressed (`sha256/…`), originals immutable. Local disk on the VPS behind an S3-style interface, backed up off-site. |
 | Editor | ProseMirror (via Tiptap). Citations are inline nodes that hold only a `citationId`. |
 | Location model | **Edition → Passage → (passage, code-point offset) ranges = Anchor.** Every highlight, bookmark, citation, note link and AI evidence item points to an Anchor. |
-| AI | Provider-agnostic adapters for the LLM and embeddings. Hybrid retrieval (BM25-style FTS + vectors). The server checks every quotation before the UI shows it. |
+| AI | Provider-agnostic adapters. Start on **Groq's free tier** (open models); fall back to a cheap paid model for large comparisons (≈ $0.002 per question). Free local embedding model. The server checks every quotation before the UI shows it, whichever model wrote it. |
+| Corpus | **Public domain only** (§4.5). Licence metadata is still recorded per edition. |
 | Separation | Five Postgres schemas: `core`, `library` (source of truth), `study` (reading layer), `writing` (user's words), `ai`. |
 
 The most important property of the design: **a user can only ever point at
@@ -40,7 +46,7 @@ This branch adds only:
 ```
 docs/architecture.md          this document
 db/schema.sql                 reference schema (Postgres 16 + pgvector)
-db/validation/scenarios.sql   13 scenarios / 31 assertions against the schema
+db/validation/scenarios.sql   15 scenarios / 37 assertions against the schema
 db/validation/run.sh          runs them in a throwaway database
 README.md
 ```
@@ -52,21 +58,23 @@ README.md
 ### 2.1 Shape
 
 ```
- ┌──────────────────────── Browser (desktop-first SPA) ────────────────────────┐
- │  Source reader (virtualised passages | pdf.js page view)   │  Editor (Tiptap) │
- │  CSS Custom Highlight API overlays                         │  citation nodes  │
+ ┌──────────────────────── Device: installable PWA (desktop-first) ─────────────┐
+ │  Source reader (virtualised passages | pdf.js page view)   │  Editor (Tiptap │
+ │  CSS Custom Highlight API overlays                         │  + Yjs)         │
  │                    shared @app/core: anchors, refs, citation formatting       │
+ │  Local SQLite (WASM, OPFS): notes, writing, highlights, bookmarks, progress,  │
+ │  downloaded editions + FTS5 search · outbox of offline changes · service worker│
  └───────────────────────────────┬─────────────────────────────────────────────┘
-                                 │ HTTPS (typed RPC/REST, session cookie)
+                                 │ HTTPS when online: sync (pull/push), search, AI
  ┌───────────────────────────────▼─────────────────────────────────────────────┐
  │ API server (Node/TypeScript)                                                  │
  │  auth · library · study · writing · search · ai (provider adapters)           │
  └──────┬───────────────────────────┬───────────────────────────┬──────────────┘
-        │ SQL (RLS: app.user_id)    │ S3 API                    │ LLM / embedding APIs
+        │ SQL (RLS: app.user_id)    │ storage API               │ LLM APIs
  ┌──────▼──────────────┐   ┌────────▼────────┐        ┌─────────▼─────────┐
- │ PostgreSQL 16       │   │ Object storage  │        │ Pluggable provider│
- │ + pgvector, pg_trgm │   │ originals, page │        │ (Claude default)  │
- │ + job queue tables  │   │ images, hOCR    │        └───────────────────┘
+ │ PostgreSQL 16       │   │ File store (disk│        │ Pluggable provider│
+ │ + pgvector, pg_trgm │   │ + off-site copy)│        │ Groq free → Haiku │
+ │ + job queue tables  │   │ originals, hOCR │        └───────────────────┘
  └──────▲──────────────┘   └────────▲────────┘
         │ jobs                      │
  ┌──────┴───────────────────────────┴──────┐
@@ -91,7 +99,9 @@ README.md
 | Jobs | Postgres-backed queue (`pg-boss` or `graphile-worker`) | No Redis. Jobs commit atomically with the data they produce. | BullMQ/Redis |
 | Ingestion | Python worker: PyMuPDF, OCRmyPDF + Tesseract 5 (`eng`, `grc`, `lat`, `heb`), `ebooklib`, `lxml` | The PDF/OCR/EPUB ecosystem is far stronger in Python. It talks to the API only through the database and object storage. | Node PDF libraries (weaker text geometry) |
 | Auth | Self-hosted library (e.g. Better Auth): passkeys + password + TOTP | Private data, no third-party identity store needed. Multi-user-ready schema from day one. | Hosted auth (fine too; one more processor of personal data) |
-| Hosting | One small VPS or a managed Postgres + container host. Docker Compose for local dev. | Personal scale. Low cost. Easy to move. | Kubernetes (unneeded) |
+| Offline store | SQLite compiled to WASM, persisted in the Origin Private File System | Same query model as the server, FTS5 for offline search, handles a few hundred MB comfortably. | IndexedDB + a JS search index (works, but two data models) |
+| Sync | Own change-log sync (§2.5) + Yjs for document bodies (Tiptap's Yjs extension) | One user, a few devices: a small explicit protocol is easier to reason about than a sync service to run on a $5 server. | PowerSync / ElectricSQL / Zero (good products; another service to host; reconsider if multi-user collaboration arrives) |
+| Hosting | One small VPS (≈ $5–7/month class: Hetzner, DigitalOcean, Vultr), Docker Compose: Caddy (automatic HTTPS) + API + Postgres + worker | Cheapest reliable option at this size. The library (all ANF/NPNF + several Bibles + embeddings) is a few GB, beyond most free database tiers. | Free managed tiers (too small; some pause when idle); managed Postgres (reliable but 3× the cost) |
 
 ### 2.3 Repository layout (Phase 1)
 
@@ -123,8 +133,67 @@ docs/
   documents as Markdown + Pandoc footnotes and as ProseMirror JSON; notes;
   highlights and bookmarks as W3C Web Annotation JSON-LD; citations and
   bibliography as CSL-JSON; and a manifest of editions with content hashes.
-* **Backups:** nightly `pg_dump` + WAL archiving (point-in-time recovery),
-  object-storage versioning, and a documented, tested restore drill.
+* **Backups:** nightly `pg_dump` + file sync to cheap off-site object
+  storage (Backblaze B2 or Cloudflare R2; cents per month at this size),
+  30 daily + 12 monthly copies kept, and a documented, tested restore drill.
+  Every device also holds a full copy of your notes and writing, so the server
+  is never the only copy of your own work.
+* **Reliability for little money:** a free uptime monitor pings the server.
+  Because the app is offline-first, an outage delays sync but never blocks
+  reading downloaded sources or writing.
+
+### 2.5 Offline design
+
+**Writing works offline, always.** Everything you author lives first in the
+device's local SQLite database and syncs when a connection is available:
+notes, documents, projects, citations, highlights, bookmarks, tags and
+reading positions. There is no "offline mode" switch. The app always reads and
+writes locally, and the network is only used to sync.
+
+**Reading works offline for any source you download.** Each edition has a
+*Download for offline* action (also per collection, e.g. "all of NPNF¹").
+The server builds a versioned package for the edition
+(`library.edition_package`: sections, passages, markup and page labels, with
+page images optional because they are large). Rough sizes: a Bible
+translation ≈ 1.5 MB compressed, a Fathers volume ≈ 1–3 MB, a scanned book
+with page images tens of MB. The library view shows what is on the device,
+how much space it uses, and a remove action. The app asks the browser for
+persistent storage so downloads are not evicted.
+
+**Sync protocol (single user, several devices).**
+
+1. Every id is a UUID generated on the device, so records created offline
+   never collide and a retried upload is harmless.
+2. **Pull:** the server keeps a per-user change log (`core.change_log`,
+   written by triggers). A device asks for "changes since revision N" and
+   receives the changed rows, plus tombstones for deletions (S14).
+3. **Push:** offline changes wait in an outbox and are sent through the same
+   API as online changes, so every server-side rule still applies.
+4. **Conflicts.** Simple records (highlights, bookmarks, positions) use
+   last-writer-wins per record, which is safe for one person on a few
+   devices. **Document bodies are Yjs CRDTs**: a sermon edited on the laptop
+   on a plane and on the phone in the evening merges paragraph by paragraph
+   instead of one version overwriting the other. The server stores the Yjs
+   state (`document.ydoc`) and derives the ProseMirror JSON and plain text
+   used for search, citation indexes and export. A revision snapshot is kept
+   before every merge from a device that was offline for a long time.
+5. **Highlights made offline on an outdated download.** If the server's copy
+   of a passage was corrected while you were offline, your highlight is
+   accepted, stored against the version you saw, and marked *needs review*.
+   The normal re-anchoring job then moves it onto the same words in the
+   corrected text, or asks you to confirm (S15). Work is never lost and
+   never silently attached to different words.
+
+**What needs a connection:** semantic search, the AI assistant, importing new
+sources, and OCR. Full-text search works offline over downloaded sources and
+your own notes (SQLite FTS5).
+
+**Platform caveat:** on iPhone and iPad, Safari may clear the storage of
+*websites* that haven't been opened for several weeks, but not of apps added
+to the Home Screen. The app will prompt iOS users to install it, and will warn
+about unsynced changes. If browser storage ever proves unreliable, the same
+code can be wrapped as a desktop or mobile app (Tauri or Capacitor) without
+changing the data model.
 
 ---
 
@@ -204,7 +273,7 @@ erDiagram
    and of the Spirit*" is a property of the KJV edition. Citations, highlights
    and quotations always bind to an **edition**, so a different translation is
    never silently substituted. Cross-edition questions ("everything I've
-   marked on John 3:5") go through **canonical references** (§6.2), not by
+   marked on John 3:5") go through **canonical references** (§6.1), not by
    moving annotations.
 2. **Two independent hierarchies.** The *logical* hierarchy is sections and
    passages. The *physical* hierarchy is pages and line boxes. A paragraph can
@@ -220,7 +289,9 @@ erDiagram
 5. **Derived indexes are rebuilt from content.** The ProseMirror JSON is the
    truth for what a document contains. `document_citation` and
    `document_link` are rebuilt on save, so "where is this passage cited?" and
-   backlinks are always consistent with the text (S5).
+   backlinks are always consistent with the text (S5). With offline sync, the
+   Yjs state (`document.ydoc`) is the truth and the ProseMirror JSON is
+   derived from it on the server after each sync.
 6. **Exclusive-arc foreign keys** (`num_nonnulls(...) = 1`) instead of
    polymorphic `(type, id)` strings, so every reference keeps database-level
    integrity.
@@ -303,22 +374,34 @@ When an edition is re-ingested (a better scan, a fixed importer):
 * A **different edition is never a re-ingest.** A new translation or printing
   is a new `edition` row.
 
-### 4.5 Initial corpus (licence check required at ingestion)
+### 4.5 Initial corpus: public domain only
 
-* **Bible, public domain:** KJV (Crown patent restrictions in the UK), ASV,
-  WEB, Berean Standard Bible (dedicated to the public domain in 2023),
-  Douay-Rheims (Challoner), Brenton's LXX English. Greek NT: SBLGNT (now CC BY
-  4.0; confirm current terms), Robinson-Pierpont Byzantine (public domain).
-  Hebrew: Westminster Leningrad Codex (public domain). LXX Greek: Swete
-  (public domain). *Rahlfs-Hanhart, NA28, ESV, NIV and NASB are copyrighted.*
-  They may only be added as `licensed` or `personal_copy`, private, with
-  quotation limits respected.
-* **Fathers:** the Schaff/Roberts-Donaldson ANF, NPNF¹ and NPNF² volumes (19th
-  century, public domain). CCEL's ThML editions are the best-structured
-  source, but check CCEL's terms for the markup. Do not bulk-import
-  transcriptions whose site claims its own copyright without permission.
-  Original languages: First1KGreek / Open Greek and Latin (CC BY-SA), Migne
-  PG/PL scans (public domain) via OCR.
+Decision: **no licensed texts.** Everything imported is in the public domain
+(judged under US law; publication before 1931 is a safe rule of thumb). The
+licence fields stay in the schema anyway. They record the basis for each text
+("public domain: published 1888") and drive automatic attribution, and they
+keep the door open if that ever changes.
+
+| Group | Texts | Notes |
+|---|---|---|
+| English Bibles | KJV, ASV (1901), WEB, Berean Standard Bible, Douay-Rheims (Challoner), Young's Literal, Brenton's English Septuagint (1851) | KJV is under Crown patent in the UK only. The BSB was dedicated to the public domain in 2023. Clean USFM/OSIS files exist for all of these (e.g. eBible.org). |
+| Greek NT | Robinson-Pierpont Byzantine (2005), Westcott-Hort (1881), Tischendorf 8th | All public domain. |
+| Hebrew OT / Greek OT | Westminster Leningrad Codex; Swete's Septuagint | Public domain. *Rahlfs-Hanhart is copyrighted.* |
+| Church Fathers (English) | ANF (10 vols), NPNF¹ (14), NPNF² (14); Lake's *Apostolic Fathers* (Loeb, 1912–13) | 19th/early-20th-century translations, public domain. CCEL's ThML files are the best-structured source. Check CCEL's terms for its markup, and don't bulk-import sites that claim copyright in their own transcriptions. |
+| Fathers (original languages) | Migne PG/PL scans | Public domain scans; need OCR (Phase 3). |
+
+**One question:** SBLGNT (Greek NT) and First1KGreek (Greek Fathers) are free
+to use but under *open licences* (CC BY / CC BY-SA), which require
+attribution and are not strictly public domain. They are higher-quality
+modern texts. Recommendation: allow open-licence texts, since the app records
+and prints the attribution automatically. Otherwise Robinson-Pierpont and
+Westcott-Hort cover the Greek NT.
+
+**Suggested first import (Phase 1):** KJV, WEB, BSB, Robinson-Pierpont,
+Westminster Leningrad Codex, Brenton LXX, plus the NPNF volumes that pair
+naturally with study of John and the new birth: Augustine's *Tractates on
+John* (NPNF¹ 7), Chrysostom's *Homilies on John* (NPNF¹ 14), Cyril of
+Jerusalem's *Catechetical Lectures* (NPNF² 7).
 
 ---
 
@@ -353,10 +436,14 @@ When an edition is re-ingested (a better scan, a fixed importer):
   partial HNSW index per model (`(embedding::vector(N)) … where model_id =
   k`). Switching providers means re-embedding in the background while the old
   index keeps serving.
-* Candidates to benchmark on this corpus (Greek/Latin terms inside English
-  prose): a hosted multilingual model (Voyage, OpenAI, Cohere) and a local
-  open model (e.g. BGE-M3) for offline or private use. Choose by measured
-  retrieval quality on a small labelled set of questions.
+* **Embeddings at no cost:** a small open multilingual embedding model (e.g.
+  multilingual-e5-small, or a quantised BGE-M3), run by the ingestion worker.
+  Embedding the whole initial corpus is a one-off batch job. If it's too slow
+  on the VPS, run it once on your own computer and upload the vectors. Query
+  embeddings (one short string per search) run on the VPS CPU. A hosted
+  embedding API remains an option (a one-off cost of a few dollars for the
+  whole library). Choose by measured retrieval quality on a small labelled set
+  of questions.
 * **Hybrid retrieval:** run full-text and vector queries in parallel, fuse
   with reciprocal-rank fusion, optionally re-rank, then diversify by edition
   and author so one prolific source doesn't drown the rest. The user's own
@@ -452,7 +539,7 @@ here" bookmarks.
 **Navigate (editor → reader).** Clicking the footnote resolves citation →
 anchor → edition + passage. The **left pane** opens there, scrolls the range
 into view with surrounding context, and flashes it. The editor's cursor and
-scroll are untouched (pane state is independent; §6.7).
+scroll are untouched (pane state is independent; §6.8).
 
 **Format.** The footnote text is *generated* from edition metadata + anchor,
 never typed. Examples:
@@ -476,16 +563,57 @@ use `edition.csl`, which is stored from day one.
 | Never fabricate locators | Page labels come only from `page.page_label`, references only from `canon_ref`/sections. Missing data is shown as missing. |
 | Survives reorganisation | The document stores only `citationId`. Moving paragraphs, documents or projects never touches the citation (S5). |
 
-### 6.6 AI grounding protocol (Phase 4)
+### 6.6 AI provider and cost
+
+Because the assistant only reads passages retrieved from *your* library, it
+doesn't need a model's general knowledge. A cheap or free model is a
+reasonable fit, and the server-side quotation check (step 3 below) catches
+weaker models when they misquote.
+
+**Groq free tier as the default.** Groq hosts open models (currently mainly
+gpt-oss and Qwen on the free plan) behind an OpenAI-compatible API, so the
+adapter is small. The limits are the catch. Recent reports give about 30
+requests a minute, 1,000 a day, **8,000 tokens a minute** and 200,000 tokens a
+day, and the free catalogue changes often. One report even announces a cut to
+100 requests a day from 14 December 2026, which I could not confirm.
+In practice:
+
+* one question can carry ≈ 6,000 tokens of retrieved passages (about 15–20
+  paragraphs or verses), which is enough for "what does Augustine say about
+  John 3:5";
+* roughly 25–30 questions a day;
+* not enough for "compare five Fathers on the new birth", which wants
+  15–30k tokens of passages.
+
+**Fallback for big questions: a cheap paid model, chosen per request.** The
+retrieval step knows how much evidence a question needs. When it won't fit the
+free tier, the request goes to a paid adapter (asking you first, or
+automatically under a monthly cap you set). Cost per question, assuming
+≈ 12k tokens of passages in and ≈ 1k tokens out:
+
+| Model | Cost per question | 100 questions/month |
+|---|---|---|
+| Groq free tier | $0 (within the limits above) | $0 |
+| Claude Haiku 5.5 | ≈ $0.002 | ≈ $0.20 |
+| Claude Sonnet 5.5 | ≈ $0.03 | ≈ $3 |
+| Claude Opus 5.5 | ≈ $0.07 | ≈ $7 |
+
+Recommendation: Groq free tier for everyday questions, Claude Haiku 5.5 as
+the automatic fallback (well under $1/month at personal-research volumes),
+and a "think harder" option that uses a larger model on request. Models and
+caps are settings, not code. Check Groq's console for your account's live
+limits, and its data-use terms, before relying on it.
+
+### 6.7 AI grounding protocol (Phase 4)
 
 1. **Retrieve** with hybrid search (§5.2). Each candidate is a passage range
    with a short-lived handle `[P17]` and its bibliographic label.
 2. **Generate.** Send the passages as separate content blocks and require
-   every claim to reference the handles. With Claude (the default adapter;
-   `claude-opus-5-5`) the Messages API's built-in **citations** feature
-   returns `cited_text` with block-level locations, which map one-to-one to
-   our passages. Other providers use a structured output schema
-   (`{text, evidence:[{handle, quote?}]}`).
+   every claim to reference the handles. Open models (Groq) use a
+   structured-output schema (`{text, evidence:[{handle, quote?}]}`). With
+   Claude, the Messages API's built-in **citations** feature returns
+   `cited_text` with block-level locations, which map one-to-one to our
+   passages.
 3. **Verify server-side, for every provider.** Each handle must be one that
    was actually retrieved. Each quotation must occur **verbatim** in the
    resolved anchor text. Failures are marked `quote_verified = false` and
@@ -502,15 +630,15 @@ use `edition.csl`, which is stored from day one.
    says so. The prompt forbids answering from general knowledge without
    labelling it as such.
 
-### 6.7 Workspace state
+### 6.8 Workspace state
 
 `left pane {edition, passage, offset}`, `right pane {document, selection,
-scroll}`, split ratio and pane collapse are persisted per user (and per
-device for layout). Opening a source from a citation changes only the left
+scroll}`, split ratio and pane collapse are persisted locally per device and
+synced. Opening a source from a citation changes only the left
 pane. On mobile the same state drives a two-tab layout (Reader ⇄ Editor) with
 a persistent "back to where I was" control.
 
-### 6.8 Validation results
+### 6.9 Validation results
 
 `db/validation/run.sh` loads the schema and runs these scenarios against real
 Postgres:
@@ -530,6 +658,8 @@ Postgres:
 | S11 | Vector nearest-neighbour → chunk → exact passages (per-model partial HNSW index). | ✅ |
 | S12 | RLS: another user cannot see private highlights or a private scanned import, but can read the shared KJV. | ✅ |
 | S13 | Reading position upsert/resume. | ✅ |
+| S14 | Offline sync: a device pulls exactly the changes since its last revision (new note, edited bookmark, deleted project item). Other users' changes are invisible. | ✅ |
+| S15 | Highlight made offline against an outdated download: accepted, flagged *needs review*, then re-anchored onto the same words in the corrected text. An up-to-date anchor with wrong text is still rejected. | ✅ |
 
 Two issues the run itself caught and fixed: an anchor naming the wrong
 edition was rejected for the wrong reason (an explicit edition check was
@@ -545,13 +675,15 @@ only describing it.
 
 | Milestone | Contents | Depends on |
 |---|---|---|
-| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Postgres + MinIO), auth, RLS wiring, Drizzle schema matching `db/schema.sql`, backup script | — |
+| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth, RLS wiring, Drizzle schema matching `db/schema.sql` | — |
+| 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** | 1.0 |
 | 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, SBLGNT), ThML importer for 2–3 NPNF volumes, `bible_book` + versification data | 1.0 |
 | 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
 | 1.3 Anchors | `@app/core` anchor library (DOM ⇄ passage ⇄ code points) with exhaustive tests (overlaps, multi-passage, astral and combining characters) | 1.2 |
-| 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search | 1.3 |
-| 1.5 Workspace + notes | Resizable split pane, Tiptap editor with block ids, notes (+ note kinds), autosave + optimistic concurrency, revisions, mobile tab mode | 1.0 |
-| 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive | 1.4, 1.5 |
+| 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search (all working offline) | 1.3, 1.0b |
+| 1.5 Workspace + notes | Resizable split pane, Tiptap + Yjs editor with block ids, notes (+ note kinds), local autosave, revisions, mobile tab mode | 1.0b |
+| 1.5b Offline reading | Edition packages, "Download for offline" per edition/collection, storage manager, offline full-text search (FTS5), persistent-storage request, iOS install prompt | 1.2, 1.0b |
+| 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive (generated on the device, so it also works offline) | 1.4, 1.5 |
 
 ### Phase 2: citations and writing projects
 Citation insert (quotation, citation, paraphrase), footnote rendering and
@@ -571,8 +703,8 @@ re-anchoring job, ingestion quality dashboard.
 ### Phase 4: AI research
 Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence
 panel, compare-authors-on-a-passage, summarise-section, project-aware
-suggestions, provider adapters (Claude default + at least one other, to keep
-the abstraction honest), cost and usage tracking.
+suggestions, provider adapters (Groq free tier + Claude Haiku 5.5 fallback,
+per §6.6), monthly spending cap, cost and usage tracking.
 *Depends on Phases 1–2; best after 3 so scanned material is included.*
 
 ### MVP acceptance criteria → where they are met
@@ -605,22 +737,31 @@ the abstraction honest), cost and usage tracking.
 | Editor complexity (footnotes, citations, large manuscripts) | Slow Phase 2 | ProseMirror/Tiptap with a small custom schema. Documents are chapters, not whole books. |
 | Postgres full-text ranking quality | Mediocre search relevance | Facets + trigram now. BM25 (`pg_search`) or external index later behind the same API. |
 | Scope creep before the MVP | Never ships | Phases gated by the MVP criteria table |
+| Sync bugs (lost or duplicated offline edits) | Lost work, the worst failure for a writing tool | Client UUIDs + idempotent pushes, Yjs for text, revision snapshot before large merges, sync test suite with simulated offline devices |
+| Browser storage eviction (especially iOS Safari) | Downloaded sources or unsynced writing lost | Persistent-storage request, Home Screen install prompt, unsynced-changes warning, Tauri/Capacitor wrapper as an escape hatch |
+| Free AI tier changes or disappears | Assistant stops working or quality drops | Provider adapters + automatic fallback to a cheap paid model under a monthly cap |
+| Single VPS failure | Sync and AI unavailable | Offline-first app keeps working; off-site backups + tested restore onto a fresh VPS in under an hour |
 
-## 9. Decisions needed from you before Phase 1
+## 9. Decisions
 
-1. **Hosting:** a small VPS you control (cheapest, most private), or managed
-   Postgres + container hosting (less upkeep)?
-2. **Users:** just you for now (multi-user-ready schema, but no sharing UI), or
-   a few trusted collaborators early?
-3. **First corpus:** confirm the Phase 1 import set: KJV, WEB, BSB, SBLGNT, and
-   which NPNF/ANF volumes first (e.g. Augustine on John, Chrysostom on John,
-   Cyril of Jerusalem's catechetical lectures)?
-4. **Modern translations:** do you hold licences (or want personal-copy
-   imports) for ESV, NASB, NA28 and the like? This determines how much private
-   ingestion matters early.
-5. **AI provider and budget:** Claude as default adapter with a second
-   provider for portability, and whether a local embedding model is a
-   requirement.
-6. **Offline use:** is reading and writing without connectivity a
-   requirement? It would favour adding a local-first sync layer, a notable
-   architecture change best decided now.
+**Settled (revision 2):**
+
+| Question | Decision | Effect on the design |
+|---|---|---|
+| Hosting | Cheap and reliable | One ≈ $5–7/month VPS + off-site backups (§2.2, §2.4) |
+| Modern translations | No licences; public domain only | Corpus in §4.5. No private copyrighted imports needed early. |
+| AI provider | As cheap as possible; Groq considered | Groq free tier first, Claude Haiku 5.5 fallback, free local embeddings (§5.2, §6.6) |
+| Offline | Reading by download; writing offline always | Local-first PWA with sync (§2.5), built in Phase 1 |
+
+**Still open:**
+
+1. **Users:** just you for now (the schema is multi-user-ready, but no sharing
+   UI), or a few trusted collaborators early? Real-time co-editing would
+   favour a different sync approach, so it is worth knowing now.
+2. **Open-licence texts:** allow CC BY / CC BY-SA texts such as SBLGNT and
+   First1KGreek, with automatic attribution (§4.5)?
+3. **First import set:** confirm the suggested Phase 1 list in §4.5.
+4. **Devices:** which ones (Windows/Mac laptop, iPhone, iPad, Android)? iOS
+   affects how hard the app must push "Add to Home Screen".
+5. **AI fallback:** automatic under a monthly cap (suggested: $2), or ask
+   every time?

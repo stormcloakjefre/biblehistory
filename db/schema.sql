@@ -164,7 +164,7 @@ create table library.source_file (
   id                 uuid primary key default gen_random_uuid(),
   edition_id         uuid not null references library.edition on delete restrict,
   role               text not null check (role in ('original','ocr_output','page_image',
-                                                    'derived_text','cover')),
+                                                    'derived_text','cover','offline_package')),
   sha256             bytea not null,
   storage_key        text not null,          -- 'sha256/ab/cd/abcd…'
   media_type         text not null,
@@ -172,6 +172,20 @@ create table library.source_file (
   original_filename  text,
   created_at         timestamptz not null default now(),
   unique (edition_id, role, sha256)
+);
+
+-- Downloadable offline bundle of one edition at one text_version (SQLite file
+-- with sections + passages + markup + page labels; page images optional).
+-- A client holding an older text_version re-downloads; anchors it made in
+-- the meantime are reconciled by the anchor guard (needs_review path).
+create table library.edition_package (
+  id                    uuid primary key default gen_random_uuid(),
+  edition_id            uuid not null references library.edition on delete cascade,
+  text_version          integer not null,
+  includes_page_images  boolean not null default false,
+  file_id               uuid not null references library.source_file,
+  created_at            timestamptz not null default now(),
+  unique (edition_id, text_version, includes_page_images)
 );
 
 create table library.ingestion_run (
@@ -328,8 +342,8 @@ create table study.anchor (
   exact              text not null,               -- the selected text at creation
   prefix             text not null default '',    -- up to ~32 code points of context
   suffix             text not null default '',
-  start_text_version integer not null,
-  end_text_version   integer not null,
+  start_text_version integer not null,      -- passage text_version the anchor was made against
+  end_text_version   integer not null,      -- (client sends it; defaults to current on the server)
   canon_range        int4range,                   -- derived; enables cross-edition queries
   origin             text not null default 'user' check (origin in ('user','ai','import')),
   status             text not null default 'ok'
@@ -369,21 +383,35 @@ declare s library.passage; e library.passage; resolved text;
 begin
   select * into s from library.passage where id = new.start_passage_id;
   select * into e from library.passage where id = new.end_passage_id;
+  new.start_text_version := coalesce(new.start_text_version, s.text_version);
+  new.end_text_version   := coalesce(new.end_text_version, e.text_version);
   if s.edition_id <> new.edition_id or e.edition_id <> new.edition_id then
     raise exception 'anchor: passages belong to a different edition';  -- also enforced by composite FK
   end if;
   if s.seq > e.seq or (s.id = e.id and new.start_offset > new.end_offset) then
     raise exception 'anchor: start is after end';
   end if;
-  if new.start_offset > char_length(s.text) or new.end_offset > char_length(e.text) then
-    raise exception 'anchor: offset beyond passage length';
+  -- An anchor created OFFLINE against a downloaded copy may reach the server
+  -- after the passage text was corrected. The user's work is kept, but it is
+  -- never trusted: it is stored with the version it was made against and
+  -- flagged needs_review, so the re-anchoring job handles it (see anchor_drift).
+  if tg_op = 'INSERT'
+     and (new.start_text_version < s.text_version or new.end_text_version < e.text_version) then
+    if new.exact = '' and new.start_offset <> new.end_offset then
+      raise exception 'anchor: offline anchor without exact text';
+    end if;
+    new.status := 'needs_review';
+  else
+    if new.start_offset > char_length(s.text) or new.end_offset > char_length(e.text) then
+      raise exception 'anchor: offset beyond passage length';
+    end if;
+    resolved := study.resolve_text(new.edition_id, s.id, new.start_offset, e.id, new.end_offset);
+    if resolved is distinct from new.exact then
+      raise exception 'anchor: exact text does not match source (got %)', resolved;
+    end if;
+    new.start_text_version := s.text_version;
+    new.end_text_version   := e.text_version;
   end if;
-  resolved := study.resolve_text(new.edition_id, s.id, new.start_offset, e.id, new.end_offset);
-  if resolved is distinct from new.exact then
-    raise exception 'anchor: exact text does not match source (got %)', resolved;
-  end if;
-  new.start_text_version := s.text_version;
-  new.end_text_version   := e.text_version;
   if s.canon_range is not null and e.canon_range is not null then
     new.canon_range := int4range(lower(s.canon_range), upper(e.canon_range));
   end if;
@@ -486,7 +514,8 @@ create table writing.document (
   title         text not null default '',
   status        text not null default 'idea'
                 check (status in ('idea','researching','drafting','revising','complete','archived')),
-  content       jsonb not null default '{"type":"doc","content":[]}', -- ProseMirror JSON
+  ydoc          bytea,          -- Yjs CRDT state: source of truth for the body (offline merge)
+  content       jsonb not null default '{"type":"doc","content":[]}', -- ProseMirror JSON projection of ydoc
   content_text  text not null default '',       -- plain text projection for search
   version       integer not null default 1,     -- optimistic concurrency
   created_at    timestamptz not null default now(),
@@ -517,6 +546,7 @@ create table writing.document_revision (
 -- can appear in many projects; nothing is copied.
 create table writing.project_item (
   id              uuid primary key default gen_random_uuid(),
+  user_id         uuid not null references core.app_user,
   project_id      uuid not null references writing.project on delete cascade,
   parent_item_id  uuid references writing.project_item on delete cascade,
   sort_key        text collate "C" not null,   -- fractional index
@@ -570,6 +600,8 @@ create table writing.document_link (
 
 -- Tags span layers, so tagging lives after both.
 create table study.tagging (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references core.app_user,
   tag_id        uuid not null references study.tag on delete cascade,
   edition_id    uuid references library.edition on delete cascade,
   bookmark_id   uuid references study.bookmark on delete cascade,
@@ -671,6 +703,48 @@ create table ai.evidence (
 );
 
 -- -----------------------------------------------------------------------------
+-- Offline sync. Every change to a synced user-data row appends to a per-user
+-- change log. A device pulls "changes since rev N" and fetches those rows (or
+-- learns they were deleted); it pushes its queued offline mutations through
+-- the API, keyed by client-generated UUIDs so a retried push is idempotent.
+-- Document bodies sync as Yjs updates, so edits made offline on two devices
+-- merge instead of overwriting each other.
+-- -----------------------------------------------------------------------------
+create table core.change_log (
+  rev         bigint generated always as identity primary key,
+  user_id     uuid not null,
+  table_name  text not null,
+  row_id      uuid not null,
+  op          char(1) not null check (op in ('I','U','D')),
+  changed_at  timestamptz not null default now()
+);
+create index change_log_user_rev_idx on core.change_log (user_id, rev);
+
+create function core.log_change() returns trigger language plpgsql as $$
+declare r jsonb := to_jsonb(case when tg_op = 'DELETE' then old else new end);
+begin
+  insert into core.change_log (user_id, table_name, row_id, op)
+  values ((r->>'user_id')::uuid, tg_table_schema || '.' || tg_table_name,
+          (r->>tg_argv[0])::uuid, left(tg_op, 1));
+  return null;
+end $$;
+
+do $$
+declare t text[];
+begin
+  foreach t slice 1 in array array[
+    ['study','anchor','id'], ['study','highlight','id'], ['study','highlight_style','id'],
+    ['study','bookmark','id'], ['study','tag','id'], ['study','tagging','id'],
+    ['study','reading_position','edition_id'],
+    ['writing','project','id'], ['writing','project_item','id'],
+    ['writing','document','id'], ['writing','citation','id']]
+  loop
+    execute format('create trigger log_change after insert or update or delete on %I.%I
+                    for each row execute function core.log_change(%L)', t[1], t[2], t[3]);
+  end loop;
+end $$;
+
+-- -----------------------------------------------------------------------------
 -- Row-level security (defence in depth; the API also scopes every query).
 -- The API connects as role "app" and runs  set local app.user_id = '<uuid>'
 -- at the start of every transaction.
@@ -693,6 +767,9 @@ begin
                     with check (user_id = core.current_user_id())', t.table_schema, t.table_name);
   end loop;
 end $$;
+
+alter table core.change_log enable row level security;
+create policy owner_only on core.change_log using (user_id = core.current_user_id());
 
 alter table library.work    enable row level security;
 alter table library.edition enable row level security;

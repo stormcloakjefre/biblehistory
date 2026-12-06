@@ -19,7 +19,8 @@ Requires PostgreSQL 16+ with the `pgvector` extension installed.
 PGUSER=postgres db/validation/run.sh
 ```
 
-It creates a throwaway database, loads the schema, runs 13 scenarios (31
+It creates a throwaway database, loads the schema, runs 15 scenarios (37
 assertions) covering cross-chapter ranges, cross-edition queries, page-break
 citations, OCR corrections and re-anchoring, citation verification, search,
-AI quote verification and row-level security, then drops the database.
+AI quote verification, offline sync and row-level security, then drops the
+database.
