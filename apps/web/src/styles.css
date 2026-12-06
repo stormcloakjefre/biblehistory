@@ -179,3 +179,283 @@ input {
 .separator:focus-visible {
   background: var(--accent);
 }
+
+/* ------------------------------------------------------------ sync status */
+.sync {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.sync .dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: #4f8a5b;
+}
+
+.sync[data-state="syncing"] .dot {
+  background: var(--accent);
+}
+
+.sync[data-state="offline"] .dot,
+.sync[data-state="signed-out"] .dot {
+  background: #b7892d;
+}
+
+.sync[data-state="error"] .dot {
+  background: var(--danger);
+}
+
+.reauth {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.reauth input {
+  padding: 0.25rem 0.5rem;
+}
+
+.reauth button {
+  padding: 0.3rem 0.7rem;
+}
+
+@media (max-width: 700px) {
+  .user-name {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ writing pane */
+.writing {
+  height: 100%;
+  background: var(--surface);
+  container-type: inline-size;
+}
+
+.writing-grid {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(13rem, 17rem) 1fr;
+}
+
+.doc-list {
+  border-right: 1px solid var(--line);
+  overflow: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.doc-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.doc-list-actions button {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+.doc-list input[type="search"] {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+}
+
+.doc-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.doc-item {
+  display: grid;
+  gap: 0.1rem;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+}
+
+.doc-item:hover {
+  background: var(--bg);
+}
+
+.doc-item[aria-current="true"] {
+  background: var(--bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.doc-title {
+  font-family: var(--serif);
+  font-size: 1.02rem;
+}
+
+.doc-meta,
+.small {
+  font-size: 0.8rem;
+}
+
+.doc-snippet {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.empty {
+  display: grid;
+  place-content: center;
+  padding: 2rem;
+  text-align: center;
+}
+
+.editor {
+  overflow: auto;
+  padding: 1rem 2rem 4rem;
+}
+
+.editor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.editor-bar select {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.editor .back {
+  display: none;
+  white-space: nowrap;
+}
+
+.title {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: var(--serif);
+  font-size: 1.9rem;
+  padding: 0.2rem 0;
+  margin-bottom: 0.5rem;
+}
+
+.title:focus-visible {
+  outline: none;
+}
+
+.prose {
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  line-height: 1.7;
+  max-width: 42rem;
+  min-height: 50vh;
+  outline: none;
+}
+
+.prose p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.prose blockquote {
+  border-left: 3px solid var(--line);
+  margin-left: 0;
+  padding-left: 1rem;
+  color: var(--muted);
+}
+
+/* Narrow writing pane (portrait iPad, phone): list or editor, not both. */
+@container (max-width: 760px) {
+  .writing-grid {
+    grid-template-columns: 1fr;
+  }
+  .writing-grid[data-open="doc"] .doc-list,
+  .writing-grid[data-open="list"] .empty {
+    display: none;
+  }
+  .writing-grid[data-open="list"] .doc-list {
+    border-right: 0;
+  }
+  .editor {
+    padding: 1rem 1.25rem 4rem;
+  }
+  .editor .back {
+    display: inline-block;
+  }
+  .title {
+    font-size: 1.6rem;
+  }
+}
+
+/* ------------------------------------------------------------ device check */
+.device-check {
+  width: min(34rem, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 1.5rem;
+}
+
+.device-check::backdrop {
+  background: rgb(0 0 0 / 0.3);
+}
+
+.device-check ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.device-check li {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.device-check p {
+  margin: 0.15rem 0 0;
+  font-size: 0.9rem;
+}
+
+.device-check .mark {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.device-check li[data-ok="true"] .mark {
+  color: #4f8a5b;
+}
+
+.device-check li[data-ok="false"] .mark {
+  color: #b7892d;
+}

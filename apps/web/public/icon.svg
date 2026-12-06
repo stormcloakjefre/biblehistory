@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Research Library">
+  <rect width="512" height="512" fill="#6b4f2a"/>
+  <g fill="none" stroke="#f7f4ee" stroke-width="22" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M256 168c-38-26-92-34-146-30v214c54-4 108 4 146 30 38-26 92-34 146-30V138c-54-4-108 4-146 30z"/>
+    <path d="M256 168v214"/>
+  </g>
+</svg>

@@ -5,6 +5,9 @@ export interface User {
   role: 'owner' | 'member';
 }
 
+/** The server could not be reached at all (offline, or the server is down). */
+export class NetworkError extends Error {}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -15,12 +18,18 @@ export class ApiError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? {} : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new NetworkError('network');
+  }
+  if (res.status >= 502 && res.status <= 504) throw new NetworkError('server unavailable');
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');

@@ -146,6 +146,7 @@ export interface CoreChangeLog {
   rev: Generated<Int8>;
   row_id: string;
   table_name: string;
+  txid: Generated<string>;
   user_id: string;
 }
 
@@ -466,6 +467,7 @@ export interface WritingDocument {
   deleted_at: Timestamp | null;
   id: Generated<string>;
   kind: string;
+  meta_updated_at: Generated<Timestamp>;
   note_kind: string | null;
   status: Generated<string>;
   title: Generated<string>;
@@ -497,6 +499,7 @@ export interface WritingDocumentRevision {
   label: string | null;
   reason: string;
   version: number;
+  ydoc: Buffer | null;
 }
 
 export interface WritingProject {
