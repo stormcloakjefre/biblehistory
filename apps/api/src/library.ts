@@ -5,7 +5,10 @@
  *   GET /api/library/editions
  *   GET /api/library/editions/:id/sections
  *   GET /api/library/editions/:id/sections/:sectionId/passages
+ *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
+ *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
  */
+import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
 import { type Db, sql, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -83,4 +86,109 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
       });
     },
   );
+
+  app.get('/api/library/editions/:id/locate', { preHandler: requireUser }, async (req, reply) => {
+    const id = z.uuid().parse((req.params as { id: string }).id);
+    const q = z.object({ ref: z.string().min(1).max(100) }).parse(req.query);
+    const parsed = parseReference(q.ref);
+    if (!parsed) return reply.code(400).send({ error: 'not_a_reference' });
+    return withUser(db, uid(req), async (tx) => {
+      const ed = (
+        await sql<{ versification: string | null }>`
+          select versification from library.edition where id = ${id}`.execute(tx)
+      ).rows[0];
+      if (!ed) return reply.code(404).send({ error: 'not_found' });
+      const mapped = mapChapter(parsed.book, parsed.chapter, parsed.verse, ed.versification);
+      const chapterRef = `${parsed.book.osis}.${mapped.chapter}`;
+      const section = (
+        await sql<{ id: string }>`
+          select id from library.section
+           where edition_id = ${id} and canon_ref = ${chapterRef} and kind = 'chapter'`.execute(tx)
+      ).rows[0];
+      const label = formatReference(parsed);
+      if (!section) return reply.code(404).send({ error: 'not_in_edition', label });
+      let passageKey: string | null = null;
+      if (mapped.verse !== null) {
+        const ord = bibleOrd({
+          book: parsed.book.num,
+          chapter: mapped.chapter,
+          verse: mapped.verse,
+        });
+        passageKey =
+          (
+            await sql<{ passage_key: string }>`
+              select passage_key from library.passage
+               where edition_id = ${id} and section_id = ${section.id} and canon_range @> ${ord}::int
+               order by seq limit 1`.execute(tx)
+          ).rows[0]?.passage_key ?? null;
+      }
+      return {
+        section_id: section.id,
+        passage_key: passageKey,
+        label,
+        // Set when this edition numbers the passage differently (e.g. Septuagint Psalms).
+        mapped_to: mapped.shifted
+          ? `${parsed.book.name} ${mapped.chapter}${mapped.verse ? `:${mapped.verse}` : ''}`
+          : null,
+      };
+    });
+  });
+
+  app.get('/api/library/search', { preHandler: requireUser }, async (req) => {
+    const q = z
+      .object({
+        q: z.string().trim().min(1).max(200),
+        edition: z.uuid().optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
+      })
+      .parse(req.query);
+    return withUser(db, uid(req), async (tx) => {
+      // One query per text-search configuration, so each uses the GIN index
+      // with a constant query (English stemming for English, 'simple' for Greek and Hebrew).
+      const configs = (
+        await sql<{ cfg: string }>`
+          select distinct fts_config::text as cfg from library.edition
+           where status = 'ready' and (${q.edition ?? null}::uuid is null or id = ${q.edition ?? null}::uuid)`.execute(
+          tx,
+        )
+      ).rows.map((r) => r.cfg);
+      const hits: Record<string, unknown>[] = [];
+      const counts: Record<string, number> = {};
+      for (const cfg of configs) {
+        const text = cfg === 'simple' ? sql`library.fold_marks(${q.q})` : sql`${q.q}`;
+        const tsq = sql`websearch_to_tsquery(${cfg}::regconfig, ${text})`;
+        const filter = sql`p.fts_config = ${cfg}::regconfig and p.tsv @@ ${tsq}
+          and (${q.edition ?? null}::uuid is null or p.edition_id = ${q.edition ?? null}::uuid)`;
+        for (const r of (
+          await sql<{ edition_id: string; n: number }>`
+            select p.edition_id, count(*)::int as n from library.passage p where ${filter}
+             group by p.edition_id`.execute(tx)
+        ).rows) {
+          counts[r.edition_id] = r.n;
+        }
+        const rows = (
+          await sql<Record<string, unknown>>`
+            with top as (
+              select p.id, p.edition_id, p.section_id, p.passage_key, p.kind, p.text, p.seq,
+                     ts_rank(p.tsv, ${tsq}) as rank
+                from library.passage p where ${filter}
+               order by rank desc, p.seq limit ${q.limit})
+            select t.id, t.edition_id, t.section_id, t.passage_key, t.kind, t.rank,
+                   e.abbreviation, e.title as edition_title,
+                   coalesce(s.label, s.title) as section_label, s.canon_ref as section_ref,
+                   par.label as parent_label,
+                   ts_headline(${cfg}::regconfig, t.text, ${tsq},
+                     'StartSel=«, StopSel=», MaxWords=30, MinWords=12, MaxFragments=2, FragmentDelimiter=" … "') as snippet
+              from top t
+              join library.edition e on e.id = t.edition_id
+              left join library.section s on s.id = t.section_id
+              left join library.section par on par.id = s.parent_id
+             order by t.rank desc, t.seq`.execute(tx)
+        ).rows;
+        hits.push(...rows);
+      }
+      hits.sort((a, b) => (b.rank as number) - (a.rank as number));
+      return { hits: hits.slice(0, q.limit), counts };
+    });
+  });
 }
