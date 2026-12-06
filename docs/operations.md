@@ -108,7 +108,10 @@ copies it off-site with rclone, and keeps:
    17 3 * * * cd /home/you/biblehistory && scripts/backup.sh >> /var/log/rlw-backup.log 2>&1
    ```
 
-Uploaded files (Phase 2) will be added to the backup when uploads exist.
+The same script copies the library's stored files (imported originals and
+terms snapshots, later your uploads) to `files/` on the remote. They never
+change once stored, so only new files are sent, and nothing is deleted
+off-site.
 
 ### Restore
 
@@ -159,3 +162,42 @@ in this file.
 Bring up the stack on the new server (section 2, without `create-owner`),
 restore the latest dump (section 4), point DNS at the new server, and shut
 down the old one once the new one serves the library.
+
+## 7. Importing texts
+
+The library starts empty. The importer downloads each source, keeps the
+original file and a snapshot of its terms, and loads the text. List the
+sources:
+
+```bash
+docker compose -f deploy/compose.yaml run --rm importer
+```
+
+Import all of them (a few minutes; create your owner account first, because
+the CCEL volumes are kept private to it):
+
+```bash
+docker compose -f deploy/compose.yaml run --rm importer all
+```
+
+Running it again is safe: unchanged sources are skipped. If a source has
+changed since it was imported, the importer refuses and leaves the existing
+text alone. Re-importing changed text needs the re-anchoring step (architecture
+§4.4), so that no highlight or citation points at moved text.
+
+| Key | Edition | Rights |
+|---|---|---|
+| `eng-kjv` | King James Version (1769) | Public domain (outside the UK) |
+| `eng-web` | World English Bible | Public domain; the name is a trademark, so the text is locked |
+| `eng-bsb` | Berean Standard Bible | Public domain |
+| `eng-brenton` | Brenton Septuagint (1851) | Public domain; Septuagint numbering |
+| `grc-rp2018` | Robinson-Pierpont Byzantine Textform 2018 | Public domain |
+| `grc-sblgnt` | SBL Greek New Testament | CC BY 4.0, credited on every page that shows it |
+| `hbo-mt` | Hebrew Old Testament, Masoretic Text (eBible) | Public domain |
+| `npnf1-07`, `npnf1-14`, `npnf2-07` | Nicene and Post-Nicene Fathers (CCEL) | CCEL terms (personal, educational, non-profit); private to the owner |
+
+During local development the same command is:
+
+```bash
+pnpm --filter @rlw/importers run import all
+```

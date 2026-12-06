@@ -32,7 +32,7 @@ insert into core.app_user (id, email, display_name, role) values
   ('a0000000-0000-0000-0000-000000000001', 'reader@example.org', 'Reader A', 'owner'),
   ('b0000000-0000-0000-0000-000000000002', 'other@example.org',  'Reader B', 'member');
 
-insert into library.bible_book (num, osis, name, testament) values (43, 'John', 'John', 'NT');
+insert into library.bible_book (num, osis, name, testament) values (43, 'John', 'John', 'NT') on conflict (num) do nothing;
 
 insert into library.person (id, name) values
   ('e0000000-0000-0000-0000-000000000001', 'Augustine of Hippo'),

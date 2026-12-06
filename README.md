@@ -21,6 +21,7 @@ apps/api        Fastify API (sign-in, sessions, routes)
 apps/web        React + Vite web app
 packages/core   shared domain logic (anchors, offsets, Bible references)
 packages/db     migration runner, Kysely client, generated table types
+packages/importers  Bible (USFM) and CCEL (ThML) importers, source catalogue with rights
 db/migrations   numbered SQL migrations
 db/validation   data-model validation scenarios
 deploy/         Docker Compose stack for the server (Caddy, API, Postgres)

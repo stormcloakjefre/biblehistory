@@ -41,6 +41,21 @@ services:
       DATABASE_ADMIN_URL: postgres://rlw_owner:${POSTGRES_PASSWORD}@db:5432/rlw
       APP_ORIGIN: https://${DOMAIN:?set in deploy/.env}
       TRUST_PROXY: "true"
+      STORAGE_DIR: /data/library
+    volumes:
+      - library_files:/data/library
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # Not started with the stack: run on demand to import texts (docs/operations.md §7).
+  importer:
+    build: { context: .., dockerfile: deploy/importer.Dockerfile }
+    profiles: [tools]
+    environment:
+      DATABASE_ADMIN_URL: postgres://rlw_owner:${POSTGRES_PASSWORD}@db:5432/rlw
+      STORAGE_DIR: /data/library
+    volumes:
+      - library_files:/data/library
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -60,5 +75,7 @@ services:
 
 volumes:
   pgdata:
+  # Original source files and terms snapshots, content-addressed (sha256/ab/cd/…).
+  library_files:
   caddy_data:
   caddy_config:

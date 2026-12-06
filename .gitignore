@@ -8,3 +8,4 @@ coverage/
 deploy/.env
 .DS_Store
 e2e-results
+.storage/

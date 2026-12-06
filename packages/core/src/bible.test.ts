@@ -18,3 +18,15 @@ describe('bibleOrd (mirrors library.bible_ord)', () => {
     expect(() => bibleOrd({ book: 43, chapter: 1, verse: 1.5 })).toThrow(RangeError);
   });
 });
+
+describe('BIBLE_BOOKS', () => {
+  it('numbers John 43, as the canonical ordinals assume, and keeps codes unique', async () => {
+    const { BIBLE_BOOKS, bookByOsis, bookByUsfm } = await import('./books.ts');
+    expect(bookByOsis('John')?.num).toBe(43);
+    expect(bookByUsfm('jhn')?.osis).toBe('John');
+    expect(bookByOsis('Mal')?.num).toBe(39);
+    expect(bookByOsis('Rev')?.num).toBe(66);
+    expect(new Set(BIBLE_BOOKS.map((b) => b.num)).size).toBe(BIBLE_BOOKS.length);
+    expect(new Set(BIBLE_BOOKS.map((b) => b.usfm)).size).toBe(BIBLE_BOOKS.length);
+  });
+});

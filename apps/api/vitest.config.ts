@@ -6,6 +6,10 @@ import { defineConfig } from 'vitest/config';
 const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
 
+// Test files share one PostgreSQL cluster. Transaction ids, and so the sync
+// horizon (pg_snapshot_xmin), are cluster-wide: an import running in one test
+// database holds back the horizon the sync tests see in another. Run the
+// files one after another.
 export default defineConfig({
-  test: { testTimeout: 30_000, hookTimeout: 60_000 },
+  test: { testTimeout: 30_000, hookTimeout: 60_000, fileParallelism: false },
 });
