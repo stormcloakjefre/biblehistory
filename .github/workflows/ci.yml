@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm --filter @rlw/core test
+      - run: pnpm build
+
+  database:
+    name: Data model, migrations, API integration
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: rlw_owner
+          POSTGRES_PASSWORD: rlw_owner_ci
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rlw_owner"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: rlw_owner
+      PGPASSWORD: rlw_owner_ci
+      DATABASE_ADMIN_URL: postgres://rlw_owner:rlw_owner_ci@localhost:5432/rlw
+      TEST_DATABASE_ADMIN_URL: postgres://rlw_owner:rlw_owner_ci@localhost:5432/postgres
+      TEST_APP_PASSWORD: rlw_app_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install the PostgreSQL client
+        run: sudo apt-get update -q && sudo apt-get install -yq postgresql-client
+      - name: Create the application role
+        run: psql -d postgres -c "create role rlw_app login password 'rlw_app_ci'"
+      - name: Validation scenarios (S1–S17)
+        run: db/validation/run.sh
+      - name: Apply migrations
+        run: |
+          createdb rlw
+          pnpm db:migrate
+      - name: Generated database types are up to date
+        run: |
+          pnpm db:codegen
+          git diff --exit-code packages/db/src/generated.ts
+      - name: API integration tests
+        run: pnpm --filter @rlw/api test

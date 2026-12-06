@@ -1,0 +1,161 @@
+# Operations: deploy, back up, restore
+
+One small VPS runs everything with Docker Compose: Caddy (HTTPS and the web
+app), the API, and PostgreSQL. Nightly backups go off-site, encrypted.
+
+> **Not yet run on a real server.** The Compose file validates, each image's
+> build steps were run outside Docker, and the backup/restore scripts passed a
+> drill against a local database. A first real deployment is the remaining
+> step of milestone 1.0; expect to adjust this guide during it.
+
+## 1. Server
+
+* **VPS:** 2 vCPU, 4 GB RAM, 40 GB disk or more (about $5–7/month: for example
+  Hetzner CX22, a DigitalOcean or Vultr basic droplet). Ubuntu 24.04 LTS.
+* **DNS:** an `A` record (and `AAAA` if the VPS has IPv6) for your chosen
+  name, e.g. `library.example.org`, pointing at the server.
+* **Access:** SSH keys only. Create a non-root user with sudo, then disable
+  password and root login in `/etc/ssh/sshd_config`.
+* **Firewall:** allow 22, 80 and 443 only.
+
+  ```bash
+  sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw allow 443/udp && sudo ufw enable
+  ```
+
+* **Updates:** turn on unattended security upgrades.
+
+  ```bash
+  sudo apt-get install -y unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades
+  ```
+
+* **Docker:** install Docker Engine and the Compose plugin from Docker's own
+  apt repository (docs.docker.com/engine/install/ubuntu).
+
+## 2. First start
+
+```bash
+git clone https://github.com/stormcloakjefre/biblehistory.git && cd biblehistory
+```
+
+```bash
+cp deploy/.env.example deploy/.env && chmod 600 deploy/.env
+```
+
+Edit `deploy/.env`: set `DOMAIN`, and two long random passwords
+(`openssl rand -base64 32 | tr -d '/+='`). Keep a copy of `deploy/.env` in
+your password manager: a restore needs it.
+
+```bash
+docker compose -f deploy/compose.yaml up -d --build
+```
+
+On the first start Postgres creates the database and the `rlw_app` role, the
+`migrate` service applies `db/migrations` and exits, then the API starts.
+Caddy fetches a TLS certificate for `DOMAIN` (ports 80 and 443 must be
+reachable).
+
+Create your account. You are asked for the password twice; it must be at
+least 12 characters.
+
+```bash
+docker compose -f deploy/compose.yaml exec api node dist/admin.js create-owner --email you@example.org --name "Your Name"
+```
+
+Change a password later with `set-password --email ...`. It also signs out
+every device.
+
+## 3. Updating
+
+```bash
+git pull && docker compose -f deploy/compose.yaml up -d --build
+```
+
+Migrations run before the new API starts. If one fails, the old containers
+keep serving and `docker compose -f deploy/compose.yaml logs migrate` shows
+why. Take a backup before any update that adds a migration.
+
+## 4. Backups
+
+`scripts/backup.sh` dumps the database, checks that the dump is readable,
+copies it off-site with rclone, and keeps:
+
+* daily copies for 30 days,
+* a monthly copy (the 1st of each month) for a year,
+* the last 7 dumps on the server itself, in `/var/backups/rlw`.
+
+### Set up the off-site copy
+
+1. Create a bucket at Backblaze B2 or Cloudflare R2 (both cost cents a month
+   at this size), and an application key limited to that bucket.
+2. Install rclone, then run `rclone config` to add:
+   * a remote for the bucket (e.g. `b2`), and
+   * a **crypt** remote on top of it (e.g. `b2crypt`, pointing at
+     `b2:your-bucket/library`). The dumps contain your notes and writing, so
+     they are encrypted before they leave the server.
+
+   Save both crypt passwords in your password manager. Without them, the
+   backups cannot be read.
+3. Set `BACKUP_REMOTE=b2crypt:` in `deploy/.env`.
+4. Test it:
+
+   ```bash
+   sudo scripts/backup.sh
+   ```
+
+5. Schedule it nightly at 03:17 (`sudo crontab -e`):
+
+   ```
+   17 3 * * * cd /home/you/biblehistory && scripts/backup.sh >> /var/log/rlw-backup.log 2>&1
+   ```
+
+Uploaded files (Phase 2) will be added to the backup when uploads exist.
+
+### Restore
+
+```bash
+docker compose -f deploy/compose.yaml stop api
+```
+
+```bash
+scripts/restore.sh b2crypt:daily/rlw-2026-01-01T0317Z.dump
+```
+
+```bash
+docker compose -f deploy/compose.yaml start api
+```
+
+`restore.sh` takes a local file or an rclone path, asks you to type
+`restore`, and replaces the database contents in a single transaction.
+
+### Restore drill (every few months)
+
+A backup is only proven by restoring it. On your laptop or a throwaway VPS:
+bring up the stack with the same `deploy/.env`, restore last night's dump,
+sign in, and check that recent notes are there. Write the date of the drill
+in this file.
+
+| Date | Dump restored | Result |
+|---|---|---|
+| | | |
+
+## 5. Monitoring
+
+* **Uptime:** a free external monitor (e.g. UptimeRobot, Better Stack) on
+  `https://DOMAIN/api/health`. It returns 200 when the API can reach the
+  database and 503 when it cannot.
+* **Backups:** check `/var/log/rlw-backup.log` now and then, or add a
+  heartbeat monitor (e.g. healthchecks.io) by appending
+  `&& curl -fsS https://hc-ping.com/<your-id>` to the cron line.
+* **Logs:**
+
+  ```bash
+  docker compose -f deploy/compose.yaml logs --since 1h api
+  ```
+
+* **Disk:** Postgres and backups grow slowly. Check `df -h` monthly.
+
+## 6. Moving to another server
+
+Bring up the stack on the new server (section 2, without `create-owner`),
+restore the latest dump (section 4), point DNS at the new server, and shut
+down the old one once the new one serves the library.
