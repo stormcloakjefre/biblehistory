@@ -248,6 +248,24 @@ export interface LibraryEditionPackage {
   text_version: number;
 }
 
+export interface LibraryExternalResource {
+  author: string;
+  catalogue_key: string;
+  collection: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  owner_user_id: string | null;
+  priority: string | null;
+  provider: string | null;
+  rights_note: string | null;
+  rights_status: string;
+  themes: string | null;
+  tradition: string | null;
+  updated_at: Generated<Timestamp>;
+  url: string | null;
+  works: string | null;
+}
+
 export interface LibraryIngestionRun {
   edition_id: string;
   finished_at: Timestamp | null;
@@ -551,6 +569,7 @@ export interface DB {
   "library.edition": LibraryEdition;
   "library.edition_contributor": LibraryEditionContributor;
   "library.edition_package": LibraryEditionPackage;
+  "library.external_resource": LibraryExternalResource;
   "library.ingestion_run": LibraryIngestionRun;
   "library.page": LibraryPage;
   "library.passage": LibraryPassage;

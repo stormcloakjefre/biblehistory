@@ -71,3 +71,25 @@ describe('ThML importer', () => {
     expect(starts).toMatchObject({ pageStart: 2, pageEnd: 2, pageBreaks: [] });
   });
 });
+
+describe('ThML text outside paragraphs', () => {
+  it('keeps loose text as a paragraph and treats a plain div as a wrapper', () => {
+    const ed = doc(`
+      <div1 title="Chapter I" type="Chapter" id="c1">
+        <h2 id="c1-h">Chapter I.</h2>
+        <argument id="c1-a">The <i>summary</i> of the chapter.</argument>
+        <div class="Commentary" id="Bible:John.1.1">
+          <p id="c1-p1">Commentary text.</p>
+        </div>
+        Trailing words.
+      </div1>`);
+    expect(ed.sections.map((s) => s.key)).toEqual(['c1']);
+    expect(ed.passages.map((p) => p.text)).toEqual([
+      'Chapter I.',
+      'The summary of the chapter.',
+      'Commentary text.',
+      'Trailing words.',
+    ]);
+    expect(ed.warnings).toEqual([]);
+  });
+});

@@ -726,3 +726,99 @@ fieldset.segmented {
   margin: 0;
   padding: 0;
 }
+
+/* ------------------------------------------------------------ reader: selection */
+.reader-text {
+  position: relative;
+}
+
+.selection-bar {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
+  font-family: var(--sans, system-ui);
+  font-size: 0.8rem;
+  direction: ltr;
+}
+
+.selection-ref {
+  color: var(--muted);
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selection-bar button {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+}
+
+/* ------------------------------------------------------------ sources elsewhere */
+[data-nontext] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.elsewhere {
+  font-family: var(--sans, system-ui);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.elsewhere h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.elsewhere h3 {
+  font-size: 0.95rem;
+  margin: 1.4rem 0 0.4rem;
+}
+
+.elsewhere-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.elsewhere-list li {
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 0.15rem;
+}
+
+.elsewhere-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.small {
+  font-size: 0.8rem;
+}
+
+.badge {
+  font-size: 0.72rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.badge-public_domain_candidate {
+  background: color-mix(in srgb, #4f8a5b 18%, transparent);
+}
+
+.badge-unverified {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}

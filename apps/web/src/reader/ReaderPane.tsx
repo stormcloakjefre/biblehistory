@@ -13,7 +13,9 @@ import {
   type Section,
   searchLibrary,
 } from '../api.ts';
+import { Elsewhere } from './Elsewhere.tsx';
 import { PassageText } from './PassageText.tsx';
+import { SelectionBar } from './SelectionBar.tsx';
 
 const PLACE = 'rlw.reader.place';
 
@@ -33,13 +35,16 @@ function loadPlace(): Place {
 /** "John 3", "Tractate I › Chapter 2": the section's own label behind its ancestors'. */
 function sectionNames(sections: Section[]): Map<string, string> {
   const byId = new Map(sections.map((s) => [s.id, s]));
-  const name = (s: Section) => s.label ?? s.title ?? s.kind;
+  // CCEL often puts a bare numbering code ("i", "iv", "3") in the label; a title says more.
+  const code = (l: string | null) => !!l && /^[ivxlcdm]+\.?$|^\d+\.?$/i.test(l.trim());
+  const label = (s: Section) => (s.kind !== 'chapter' && code(s.label) && s.title ? null : s.label);
+  const name = (s: Section) => label(s) ?? s.title ?? s.kind;
   const own = (s: Section) =>
-    s.label &&
+    label(s) &&
     s.title &&
     s.kind !== 'chapter' &&
-    s.label.replace(/\.$/, '') !== s.title.replace(/\.$/, '')
-      ? `${s.label}: ${s.title}`
+    (label(s) as string).replace(/\.$/, '') !== s.title.replace(/\.$/, '')
+      ? `${label(s)}: ${s.title}`
       : name(s);
   const names = new Map<string, string>();
   for (const s of sections) {
@@ -75,6 +80,8 @@ export function ReaderPane() {
   const [target, setTarget] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchState | null>(null);
+  const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
+  const [elsewhere, setElsewhere] = useState(false);
 
   useEffect(() => {
     fetchEditions().then(setEditions, (e) => setError(errorText(e)));
@@ -122,6 +129,7 @@ export function ReaderPane() {
   }, [content, target]);
 
   const go = (next: Place, passageKey: string | null = null) => {
+    setElsewhere(false);
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
     setTarget(passageKey);
@@ -178,11 +186,14 @@ export function ReaderPane() {
     const g: [string, Edition[]][] = [
       ['Scripture', []],
       ['Church Fathers', []],
+      ['Commentaries', []],
+      ['Theology and devotion', []],
       ['Other', []],
     ];
+    const order = ['scripture', 'patristic', 'commentary', 'theology'];
     for (const e of editions ?? []) {
-      const i = e.work_kind === 'scripture' ? 0 : e.work_kind === 'patristic' ? 1 : 2;
-      g[i]?.[1].push(e);
+      const i = order.indexOf(e.work_kind);
+      g[i < 0 ? 4 : i]?.[1].push(e);
     }
     return g.filter(([, list]) => list.length > 0);
   }, [editions]);
@@ -281,6 +292,15 @@ export function ReaderPane() {
         >
           ›
         </button>
+        <button
+          type="button"
+          className="quiet"
+          aria-pressed={elsewhere}
+          onClick={() => setElsewhere(!elsewhere)}
+          title="Authors and works the library links to but does not hold"
+        >
+          Elsewhere
+        </button>
       </div>
 
       {notice && (
@@ -289,7 +309,9 @@ export function ReaderPane() {
         </p>
       )}
 
-      {results ? (
+      {elsewhere ? (
+        <Elsewhere onClose={() => setElsewhere(false)} />
+      ) : results ? (
         <SearchResults
           state={results}
           editions={editions ?? []}
@@ -302,7 +324,7 @@ export function ReaderPane() {
           onClose={() => setResults(null)}
         />
       ) : (
-        <div className="reader-text" lang={edition?.language}>
+        <div className="reader-text" lang={edition?.language} ref={setTextRoot}>
           {error && <p className="muted">{error}</p>}
           {editions?.length === 0 && (
             <p className="muted">
@@ -310,6 +332,15 @@ export function ReaderPane() {
             </p>
           )}
           {content && edition && <Passages {...content} target={target} />}
+          {content && edition && (
+            <SelectionBar
+              root={textRoot}
+              passages={content.passages}
+              pages={content.pages}
+              edition={edition}
+              sectionName={current?.label ?? current?.title ?? ''}
+            />
+          )}
           {edition && <Credit edition={edition} />}
         </div>
       )}
@@ -467,6 +498,7 @@ function Passages({
           return (
             <h3
               key={b.key}
+              data-passage-id={b.heading.id}
               className={`reader-heading h-${b.heading.markup.find((m) => m.type === 'heading')?.attrs?.style ?? 'h'}`}
             >
               <PassageText text={b.heading.text} markup={b.heading.markup} pageLabel={pageLabel} />
@@ -480,19 +512,25 @@ function Passages({
                 key={v.id}
                 className={v.passage_key === target ? 'passage target' : 'passage'}
                 data-key={v.passage_key}
+                data-passage-id={v.id}
               >
                 {v.kind === 'verse' && (
-                  <sup className="verse-num">{v.passage_key.split('.').at(-1)}</sup>
+                  <sup className="verse-num" data-nontext>
+                    {v.passage_key.split('.').at(-1)}
+                  </sup>
                 )}
                 {startsPage.has(v.id) && v.page_start !== null && (
-                  <span className="page-mark">{pageLabel(v.page_start)}</span>
+                  <span className="page-mark" data-nontext>
+                    {pageLabel(v.page_start)}
+                  </span>
                 )}
                 <PassageText
                   text={v.text}
                   markup={v.markup}
                   pageBreaks={v.page_breaks}
                   pageLabel={pageLabel}
-                />{' '}
+                />
+                <span data-nontext> </span>
               </span>
             ))}
           </p>

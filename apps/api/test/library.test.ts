@@ -7,8 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type CatalogueEntry,
+  EXTERNAL_RESOURCES,
   type Fetched,
   loadEdition,
+  loadExternalResources,
   parseThml,
   parseUsfmEdition,
 } from '@rlw/importers';
@@ -241,5 +243,33 @@ describe.skipIf(!integrationEnabled)('reference jump and search (integration)', 
     const gr = (await get(`/api/library/search?q=${encodeURIComponent('λογος')}`)).json();
     expect(gr.hits.map((x: { edition_id: string }) => x.edition_id)).toEqual([greek]);
     expect(gr.counts).toEqual({ [greek]: 1 });
+  });
+});
+
+describe.skipIf(!integrationEnabled)('sources elsewhere (integration)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await startHarness();
+  });
+  afterAll(async () => {
+    await h?.close();
+  });
+
+  it('lists linked sources to every account, and reloading replaces the list', async () => {
+    expect(await loadExternalResources(h.admin)).toBe(EXTERNAL_RESOURCES.length);
+    expect(await loadExternalResources(h.admin, EXTERNAL_RESOURCES.slice(0, 2))).toBe(2);
+    const res = await h.app.inject({
+      url: '/api/library/elsewhere',
+      headers: { cookie: await h.signIn(MEMBER) },
+    });
+    expect(res.json().resources).toHaveLength(2);
+    expect(res.json().resources[0]).toHaveProperty('rights_status');
+  });
+
+  it('never stores the text of a linked source', () => {
+    for (const r of EXTERNAL_RESOURCES) expect(Object.keys(r)).not.toContain('text');
+    expect(EXTERNAL_RESOURCES.filter((r) => r.author === 'C.S. Lewis')[0]?.rightsStatus).toBe(
+      'in_copyright',
+    );
   });
 });

@@ -15,7 +15,7 @@ export interface CatalogueEntry {
   work: {
     title: string;
     shortTitle?: string;
-    kind: 'scripture' | 'patristic';
+    kind: 'scripture' | 'patristic' | 'commentary' | 'theology';
     originalLanguage: string;
     refScheme?: string;
     dateDisplay?: string;
@@ -224,7 +224,7 @@ export const CATALOGUE: CatalogueEntry[] = [
   {
     key: 'npnf1-07',
     format: 'thml',
-    sourceUrl: 'https://ccel.org/ccel/schaff/npnf107/npnf107.xml',
+    sourceUrl: 'https://ccel.org/ccel/s/schaff/npnf107.xml',
     terms: { url: 'https://www.ccel.org/about/copyright.html' },
     work: {
       title: 'Homilies on the Gospel of John; Homilies on the First Epistle of John; Soliloquies',
@@ -246,7 +246,7 @@ export const CATALOGUE: CatalogueEntry[] = [
   {
     key: 'npnf1-14',
     format: 'thml',
-    sourceUrl: 'https://ccel.org/ccel/schaff/npnf114/npnf114.xml',
+    sourceUrl: 'https://ccel.org/ccel/s/schaff/npnf114.xml',
     terms: { url: 'https://www.ccel.org/about/copyright.html' },
     work: {
       title: 'Homilies on the Gospel of St. John and the Epistle to the Hebrews',
@@ -268,7 +268,7 @@ export const CATALOGUE: CatalogueEntry[] = [
   {
     key: 'npnf2-07',
     format: 'thml',
-    sourceUrl: 'https://ccel.org/ccel/schaff/npnf207/npnf207.xml',
+    sourceUrl: 'https://ccel.org/ccel/s/schaff/npnf207.xml',
     terms: { url: 'https://www.ccel.org/about/copyright.html' },
     work: {
       title: 'Catechetical Lectures; Orations and Letters',
@@ -287,5 +287,184 @@ export const CATALOGUE: CatalogueEntry[] = [
     ownerPrivate: true,
   },
 ];
+
+/**
+ * Wave two: Protestant, evangelical and devotional classics from CCEL. Every
+ * one was first published before 1931 by an author long dead, and CCEL marks
+ * the text public domain where it says anything. They are still taken from
+ * CCEL's site under its terms, so, like the NPNF volumes, they stay private
+ * to the owner. (Sharing them with other accounts would mean taking the text
+ * from a source without such terms, such as Project Gutenberg.)
+ */
+const ccel = (
+  author: string,
+  slug: string,
+  w: { title: string; kind: 'commentary' | 'theology'; date: string; author: string; abbr: string },
+): CatalogueEntry => ({
+  key: `${author}-${slug}`.replace(/_/g, '-'),
+  format: 'thml',
+  sourceUrl: `https://ccel.org/ccel/${author[0]}/${author}/${slug}.xml`,
+  terms: { url: 'https://www.ccel.org/about/copyright.html' },
+  work: { title: w.title, kind: w.kind, originalLanguage: 'en', dateDisplay: w.date },
+  edition: {
+    title: `${w.author}: ${w.title}`,
+    abbreviation: w.abbr,
+    language: 'en',
+    ftsConfig: 'english',
+  },
+  rights: {
+    ...CCEL_RIGHTS,
+    note: `Underlying text in the public domain (first published ${w.date}).`,
+  },
+  ownerPrivate: true,
+});
+
+const henryVolumes = [
+  ['mhc1', 'I (Genesis to Deuteronomy)'],
+  ['mhc2', 'II (Joshua to Esther)'],
+  ['mhc3', 'III (Job to Song of Solomon)'],
+  ['mhc4', 'IV (Isaiah to Malachi)'],
+  ['mhc5', 'V (Matthew to John)'],
+  ['mhc6', 'VI (Acts to Revelation)'],
+] as const;
+
+export const WAVE_TWO: CatalogueEntry[] = [
+  ...henryVolumes.map(([slug, vol], i) =>
+    ccel('henry', slug, {
+      title: `Commentary on the Whole Bible, Volume ${vol}`,
+      kind: 'commentary',
+      date: '1706–1721',
+      author: 'Matthew Henry',
+      abbr: `MHC ${i + 1}`,
+    }),
+  ),
+  ccel('wesley', 'notes', {
+    title: 'Explanatory Notes upon the Old and New Testaments',
+    kind: 'commentary',
+    date: '1755–1766',
+    author: 'John Wesley',
+    abbr: 'Wesley Notes',
+  }),
+  ccel('wesley', 'sermons', {
+    title: 'Sermons on Several Occasions',
+    kind: 'theology',
+    date: '1746–1760',
+    author: 'John Wesley',
+    abbr: 'Wesley Sermons',
+  }),
+  ccel('spurgeon', 'morneve', {
+    title: 'Morning and Evening',
+    kind: 'theology',
+    date: '1865–1869',
+    author: 'C. H. Spurgeon',
+    abbr: 'Morning and Evening',
+  }),
+  ccel('spurgeon', 'grace', {
+    title: 'All of Grace',
+    kind: 'theology',
+    date: '1886',
+    author: 'C. H. Spurgeon',
+    abbr: 'All of Grace',
+  }),
+  ccel('bunyan', 'pilgrim', {
+    title: "The Pilgrim's Progress",
+    kind: 'theology',
+    date: '1678–1684',
+    author: 'John Bunyan',
+    abbr: "Pilgrim's Progress",
+  }),
+  ccel('bunyan', 'grace', {
+    title: 'Grace Abounding to the Chief of Sinners',
+    kind: 'theology',
+    date: '1666',
+    author: 'John Bunyan',
+    abbr: 'Grace Abounding',
+  }),
+  ccel('edwards', 'affections', {
+    title: 'A Treatise Concerning Religious Affections',
+    kind: 'theology',
+    date: '1746',
+    author: 'Jonathan Edwards',
+    abbr: 'Religious Affections',
+  }),
+  ccel('owen', 'mort', {
+    title: 'Of the Mortification of Sin in Believers',
+    kind: 'theology',
+    date: '1656',
+    author: 'John Owen',
+    abbr: 'Mortification',
+  }),
+  ccel('owen', 'pneum', {
+    title: 'Pneumatologia: A Discourse Concerning the Holy Spirit',
+    kind: 'theology',
+    date: '1674',
+    author: 'John Owen',
+    abbr: 'Pneumatologia',
+  }),
+  ccel('ryle', 'holiness', {
+    title: 'Holiness: Its Nature, Hindrances, Difficulties, and Roots',
+    kind: 'theology',
+    date: '1877–1879',
+    author: 'J. C. Ryle',
+    abbr: 'Holiness',
+  }),
+  ccel('ryle', 'matthew', {
+    title: 'Expository Thoughts on Matthew',
+    kind: 'commentary',
+    date: '1856',
+    author: 'J. C. Ryle',
+    abbr: 'Ryle Matthew',
+  }),
+  ccel('torrey', 'pray', {
+    title: 'How to Pray',
+    kind: 'theology',
+    date: '1900',
+    author: 'R. A. Torrey',
+    abbr: 'How to Pray',
+  }),
+  ccel('torrey', 'work_holy_spirit', {
+    title: 'The Person and Work of the Holy Spirit',
+    kind: 'theology',
+    date: '1910',
+    author: 'R. A. Torrey',
+    abbr: 'Torrey Holy Spirit',
+  }),
+  ccel('murray', 'prayer', {
+    title: 'With Christ in the School of Prayer',
+    kind: 'theology',
+    date: '1885',
+    author: 'Andrew Murray',
+    abbr: 'School of Prayer',
+  }),
+  ccel('murray', 'surrender', {
+    title: 'Absolute Surrender',
+    kind: 'theology',
+    date: '1895',
+    author: 'Andrew Murray',
+    abbr: 'Absolute Surrender',
+  }),
+  ccel('murray', 'true_vine', {
+    title: 'The True Vine',
+    kind: 'theology',
+    date: '1898',
+    author: 'Andrew Murray',
+    abbr: 'True Vine',
+  }),
+  ccel('murray', 'waiting', {
+    title: 'Waiting on God',
+    kind: 'theology',
+    date: '1896',
+    author: 'Andrew Murray',
+    abbr: 'Waiting on God',
+  }),
+  ccel('meyer', 'guidance', {
+    title: 'The Secret of Guidance',
+    kind: 'theology',
+    date: '1896',
+    author: 'F. B. Meyer',
+    abbr: 'Secret of Guidance',
+  }),
+];
+CATALOGUE.push(...WAVE_TWO);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);

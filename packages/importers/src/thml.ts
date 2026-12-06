@@ -47,7 +47,8 @@ const find = (el: El, name: string): El | undefined => {
   return undefined;
 };
 
-const DIV = /^div[1-6]?$/;
+// Numbered divisions are sections; a plain <div> is only a wrapper.
+const DIV = /^div[1-6]$/;
 const HEADING = /^h[1-6]$/;
 const BLOCK = new Set(['p', 'li', 'pre', 'verse', 'l', 'tr']);
 const SKIP = new Set(['style', 'insertIndex', 'scripCom', 'index', 'script', 'deleted', 'img']);
@@ -167,18 +168,50 @@ export function parseThml(xml: string): ImportedEdition & { title: string | null
     });
   };
 
+  /** Does this element hold paragraphs, headings or divisions (rather than being inline)? */
+  const hasBlocks = (el: El): boolean =>
+    el.children.some(
+      (c) =>
+        typeof c !== 'string' &&
+        (DIV.test(c.name) ||
+          HEADING.test(c.name) ||
+          BLOCK.has(c.name) ||
+          c.name === 'div' ||
+          hasBlocks(c)),
+    );
+
   const walkContainer = (el: El, sectionKey: string, parentKey: string | null) => {
     let n = 0;
+    // Text and inline elements standing outside any paragraph (a chapter's
+    // summary in <argument>, loose text in a wrapper) become a paragraph of
+    // their own rather than being dropped.
+    let loose: Node[] = [];
+    const flush = () => {
+      if (loose.some((c) => typeof c !== 'string' || c.trim())) {
+        passageFrom({ name: 'p', attrs: {}, children: loose }, sectionKey, 'paragraph', ++n);
+      }
+      loose = [];
+    };
     for (const child of el.children) {
       if (typeof child === 'string') {
-        if (child.trim()) out.warnings.push(`${sectionKey}: text outside a paragraph was left out`);
+        loose.push(child);
         continue;
       }
       if (SKIP.has(child.name)) continue;
-      if (child.name === 'pb') {
+      if (child.name === 'pb' && loose.length === 0) {
         newPage(child);
         continue;
       }
+      const block =
+        DIV.test(child.name) ||
+        HEADING.test(child.name) ||
+        BLOCK.has(child.name) ||
+        hasBlocks(child);
+      if (!block) {
+        loose.push(child);
+        continue;
+      }
+      flush();
       if (DIV.test(child.name)) {
         const key =
           child.attrs.id && !keys.has(child.attrs.id)
@@ -204,9 +237,10 @@ export function parseThml(xml: string): ImportedEdition & { title: string | null
         passageFrom(child, sectionKey, child.name === 'l' ? 'line' : 'paragraph', ++n);
         continue;
       }
-      // Containers (lists, tables, quotations): look inside for paragraphs.
+      // Containers (lists, tables, quotations, plain divs): look inside for paragraphs.
       walkContainer(child, sectionKey, parentKey);
     }
+    flush();
   };
 
   // Passages directly in the body, outside any division, go in a front-matter section.

@@ -55,7 +55,12 @@ export function PassageText({
         out.push(<NoteMark key={n++} kind={p.m.attrs?.kind} text={p.m.attrs?.text ?? ''} />);
       } else {
         out.push(
-          <span key={n++} className="page-mark" title={`Printed page ${pageLabel(p.page)}`}>
+          <span
+            key={n++}
+            className="page-mark"
+            data-nontext
+            title={`Printed page ${pageLabel(p.page)}`}
+          >
             {pageLabel(p.page)}
           </span>,
         );
@@ -90,13 +95,18 @@ function NoteMark({ kind, text }: { kind?: string; text: string }) {
       <button
         type="button"
         className="note-mark"
+        data-nontext
         aria-expanded={open}
         aria-label={kind === 'xref' ? 'Cross-reference' : 'Note'}
         onClick={() => setOpen(!open)}
       >
         {kind === 'xref' ? '†' : '*'}
       </button>
-      {open && <span className="note-body">{text}</span>}
+      {open && (
+        <span className="note-body" data-nontext>
+          {text}
+        </span>
+      )}
     </>
   );
 }

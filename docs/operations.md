@@ -195,6 +195,12 @@ text alone. Re-importing changed text needs the re-anchoring step (architecture
 | `grc-sblgnt` | SBL Greek New Testament | CC BY 4.0, credited on every page that shows it |
 | `hbo-mt` | Hebrew Old Testament, Masoretic Text (eBible) | Public domain |
 | `npnf1-07`, `npnf1-14`, `npnf2-07` | Nicene and Post-Nicene Fathers (CCEL) | CCEL terms (personal, educational, non-profit); private to the owner |
+| `henry-mhc1` … `henry-mhc6`, `wesley-notes`, `wesley-sermons`, `spurgeon-morneve`, `spurgeon-grace`, `bunyan-pilgrim`, `bunyan-grace`, `edwards-affections`, `owen-mort`, `owen-pneum`, `ryle-holiness`, `ryle-matthew`, `torrey-pray`, `torrey-work-holy-spirit`, `murray-prayer`, `murray-surrender`, `murray-true-vine`, `murray-waiting`, `meyer-guidance` | Protestant and devotional classics (CCEL), all first published before 1931 | Public domain text, CCEL terms for the files; private to the owner |
+
+`all` also refreshes the list of **sources elsewhere**: authors and works the
+library links to but does not hold (in copyright, or not yet verified). Refresh
+just that list with `importer links`. Nothing but metadata and a link is
+stored for them.
 
 During local development the same command is:
 

@@ -905,6 +905,29 @@ only describing it.
   The texts keep their source spelling: Robinson-Pierpont as distributed by
   eBible writes final sigma as σ, and it is not "corrected".
 
+* **1.3** is in place. `@rlw/core` maps between the screen and stored text:
+  * `@rlw/core/dom` turns a DOM selection into passage points (code points
+    into NFC text) and back. Verse numbers, note markers, page marks and
+    spacing are marked `data-nontext` and never become part of a quotation; a
+    selection starting on a verse number snaps to the verse's first letter.
+  * `makeAnchor` records the exact text with 32 code points of context;
+    `relocateAnchor` finds it again after a correction, and gives up (needs
+    review) on a tie or when the text is gone; `anchorSegments` splits
+    multi-passage and overlapping anchors per passage for painting.
+  * Tests cover styled spans, astral characters, Greek, selections across
+    paragraphs and passages, and ranges made only of non-text parts.
+  * The reader uses it for "Copy with reference": select text, get
+    `“…” (John 3:16–17, BSB)` or `“…” (NPNF1 7, Tractate I, pp. 7–8)`.
+
+  The library grew by 23 public-domain volumes from CCEL (Matthew Henry's
+  Commentary, Wesley's Notes and Sermons, Spurgeon, Bunyan, Edwards, Owen,
+  Ryle, Torrey, Murray, Meyer), private to the owner like the NPNF volumes.
+  Works that are in copyright or not yet verified are listed under "Sources
+  elsewhere" (migration 0006) with a link to a legitimate source and no
+  text. Project Gutenberg, the source for the next public-domain candidates
+  (Moody, Müller, Hudson Taylor, Tozer's *The Pursuit of God*), needs its own
+  importer.
+
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |

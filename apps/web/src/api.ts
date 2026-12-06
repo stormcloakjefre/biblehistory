@@ -148,3 +148,22 @@ export const searchLibrary = (q: string, editionId?: string) =>
     'GET',
     `/api/library/search?q=${encodeURIComponent(q)}${editionId ? `&edition=${editionId}` : ''}`,
   );
+
+export interface ExternalResource {
+  id: string;
+  collection: string | null;
+  author: string;
+  tradition: string | null;
+  themes: string | null;
+  works: string | null;
+  rights_status: 'in_copyright' | 'unverified' | 'public_domain_candidate';
+  rights_note: string | null;
+  provider: string | null;
+  url: string | null;
+  priority: string | null;
+}
+
+export const fetchElsewhere = () =>
+  request<{ resources: ExternalResource[] }>('GET', '/api/library/elsewhere').then(
+    (r) => r.resources,
+  );

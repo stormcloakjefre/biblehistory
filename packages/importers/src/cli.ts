@@ -1,5 +1,8 @@
 /**
- * pnpm --filter @rlw/importers import <key …|all> [--from <folder>]
+ * pnpm --filter @rlw/importers import <key …|all|links> [--from <folder>]
+ *
+ * `links` refreshes the list of sources elsewhere (metadata and links only);
+ * `all` imports every text and refreshes the list.
  *
  * Connects with DATABASE_ADMIN_URL (the schema owner) and stores original
  * files under STORAGE_DIR. --from reads already-downloaded files instead of
@@ -10,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { CATALOGUE, catalogueEntry } from './catalogue.ts';
 import { fetchEntry } from './fetch.ts';
+import { loadExternalResources } from './links.ts';
 import { loadEdition } from './load.ts';
 
 const args = process.argv.slice(2);
@@ -18,10 +22,10 @@ const from = fromAt >= 0 ? args[fromAt + 1] : undefined;
 const keys = args.filter((a, i) => !a.startsWith('--') && (fromAt < 0 || i !== fromAt + 1));
 
 if (keys.length === 0) {
-  console.log('Usage: import <key …|all> [--from <folder>]\n\nSources:');
+  console.log('Usage: import <key …|all|links> [--from <folder>]\n\nSources:');
   for (const e of CATALOGUE)
     console.log(
-      `  ${e.key.padEnd(12)} ${e.edition.title}${e.ownerPrivate ? ' (private to the owner)' : ''}`,
+      `  ${e.key.padEnd(22)} ${e.edition.title}${e.ownerPrivate ? ' (private to the owner)' : ''}`,
     );
   process.exit(1);
 }
@@ -33,17 +37,19 @@ if (!url || !storageDir) {
   console.error('DATABASE_ADMIN_URL and STORAGE_DIR must be set');
   process.exit(1);
 }
-const unknown = keys.filter((k) => k !== 'all' && !catalogueEntry(k));
+const unknown = keys.filter((k) => k !== 'all' && k !== 'links' && !catalogueEntry(k));
 if (unknown.length > 0) {
   console.error(`unknown source: ${unknown.join(', ')}`);
   process.exit(1);
 }
+const withLinks = keys.includes('all') || keys.includes('links');
 const entries = keys.includes('all')
   ? CATALOGUE
-  : keys.map((k) => catalogueEntry(k) as (typeof CATALOGUE)[number]);
+  : keys.filter((k) => k !== 'links').map((k) => catalogueEntry(k) as (typeof CATALOGUE)[number]);
 
 const client = new pg.Client({ connectionString: url });
 await client.connect();
+if (withLinks) console.log(`links: ${await loadExternalResources(client)} sources elsewhere`);
 let failed = false;
 try {
   for (const entry of entries) {
