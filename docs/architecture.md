@@ -1,11 +1,13 @@
 # Research Library & Writing Workspace — Phase 0 Architecture
 
-Status: **proposal for review, revision 3**. It includes the owner's
+Status: **accepted (Phase 0 merged); revision 4**. It includes the owner's
 decisions: cheap and reliable hosting; public-domain and properly attributed
 open-licence texts only; Groq's free tier first, then Claude Haiku within a
 per-user monthly limit; offline reading by download and offline writing
 always; a single user now, with gated, private, invitation-only workspaces
-later; and personal document uploads. No product features have been built. The schema in
+later; personal document uploads; laptop + iPad, with a clean full-screen
+mode for preaching from the iPad; a $2/month AI limit; and CCEL texts used
+under CCEL's non-profit terms. No product features have been built. The schema in
 [`db/schema.sql`](../db/schema.sql) is executable, and
 [`db/validation/scenarios.sql`](../db/validation/scenarios.sql) shows that the
 source-location, citation and offline-sync model holds up under the hard cases
@@ -204,10 +206,42 @@ your own notes (SQLite FTS5).
 
 **Platform caveat:** on iPhone and iPad, Safari may clear the storage of
 *websites* that haven't been opened for several weeks, but not of apps added
-to the Home Screen. The app will prompt iOS users to install it, and will warn
-about unsynced changes. If browser storage ever proves unreliable, the same
+to the Home Screen. Since the iPad is a primary device, installing the app to
+the Home Screen is part of setup. The app also prompts for it on first use
+and warns about unsynced changes. If browser storage ever proves unreliable, the same
 code can be wrapped as a desktop or mobile app (Tauri or Capacitor) without
 changing the data model.
+
+### 2.6 Devices: laptop and iPad, and preaching mode
+
+**Devices.** The laptop is the main research and writing machine (split
+screen, keyboard). The iPad is first-class too:
+* In landscape it uses the same split screen (an iPad's landscape width fits
+  both panes); in portrait it uses the two-tab Reader ⇄ Editor layout.
+* Touch-sized controls, text selection with handles that snap to words for
+  highlighting, and support for an external keyboard.
+* Installed to the Home Screen, so it opens full screen without Safari's
+  address bar, keeps its offline data, and starts like an app.
+
+**Preaching mode** (for any document; designed for sermons on the iPad). One
+tap on **Present** in the editor:
+* **Full screen, nothing else on screen:** no toolbars, sidebars, footnote
+  markers or editing cursor. Read-only, so a stray touch can't change the
+  sermon.
+* **Large, adjustable text** (size, line spacing, margins) remembered per
+  device. Light, dark and warm themes; dark suits a dim sanctuary.
+* **Easy page turning:** tap the lower part of the screen to advance one
+  screenful, the upper part to go back, or scroll normally. A Bluetooth page
+  turner or foot pedal works too, since they send arrow or page keys.
+* **Screen stays awake** while presenting, using the browser's Screen Wake
+  Lock. This must be tested early on your iPad in Home Screen mode. If iPadOS
+  doesn't honour it there, the fallback is a one-time prompt to set
+  Auto-Lock to "Never" during services.
+* **Works with no Wi-Fi:** the sermon is already on the iPad (§2.5), so
+  church internet doesn't matter.
+* Tap the top edge for a minimal overlay: exit, text size, a jump-to-heading
+  outline, and an optional small clock or elapsed timer (off by default).
+* Reopening a sermon in preaching mode returns to where you left off.
 
 ---
 
@@ -439,26 +473,25 @@ Before inviting other users, have a lawyer review this section together with
 | Church Fathers (English) | ANF (10 vols), NPNF¹ (14), NPNF² (14) (1885–1900 translations); Lake's *Apostolic Fathers* (1912–13) | The translations are public domain. **Where the digital text comes from matters** (see below). |
 | Fathers (Latin/Greek) | Migne PG/PL scans | Public domain scans. Need OCR (Phase 3). |
 
-**The Church Fathers source problem.** The convenient digital ANF/NPNF texts
-come from CCEL. CCEL states that its books are based on US public-domain
-editions but **claims copyright on its formatting**, and permits use "for
-personal, educational, or non-profit purposes", with republishing requiring
-permission. Using CCEL files in *your own* private library fits that
-permission. Serving them to other users is closer to republishing. The
-zero-risk plan:
+**The Church Fathers source.** The convenient digital ANF/NPNF texts come
+from CCEL. CCEL states that its books are based on US public-domain editions
+(with copyright claimed on its formatting) and that they "may be used for
+personal, educational, or non-profit purposes". Republishing or commercial use
+requires contacting CCEL.
 
-1. **Now (single user):** import CCEL's NPNF/ANF volumes as **your private
-   editions** (`owner_user_id` = you, `license_status = licensed`, terms
-   snapshot stored). The database keeps them out of the shared library, so
-   future users can never see them by accident.
-2. **In parallel:** write to CCEL asking permission to include their texts in
-   a small private, non-commercial, invitation-only library. If they agree,
-   the permission is recorded and the editions can be reviewed into the
-   shared library.
-3. **Fallback with no dependency on anyone:** OCR the original 1880s printed
-   volumes from public scans (Internet Archive) with the Phase 3 pipeline.
-   These become fully public-domain shared editions, and your highlights move
-   across only where you choose.
+**Decision:** this library is non-profit, so CCEL's texts are used under those
+terms without a separate request.
+* They are imported as editions owned by you (`license_status = licensed`,
+  `rights_basis` = "CCEL terms: personal, educational or non-profit use",
+  terms page snapshot stored), with CCEL credited as the source in each
+  edition's information panel.
+* **One point to revisit when you first invite someone:** CCEL's page treats
+  "republishing" separately from use. Making these files available to other
+  people's accounts could be read as republishing. The database therefore
+  keeps them private to you (the sharing rule in S16) until you decide.
+  Options at that point: confirm with CCEL, or give invited users
+  public-domain copies OCR'd from the original 1880s scans (Phase 3).
+  Nothing has to be decided before then.
 
 Other sources follow the same check at import: Wikisource transcriptions of
 public-domain texts are fine; Project Gutenberg texts are public domain in the
@@ -801,13 +834,14 @@ only describing it.
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, Drizzle schema matching `db/schema.sql` | — |
-| 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** | 1.0 |
+| 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** Includes an early on-iPad check of Home Screen install, offline storage and screen wake lock. | 1.0 |
 | 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton), ThML importer for the private CCEL NPNF volumes, rights metadata + terms snapshots, `bible_book` + versification data | 1.0 |
 | 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
 | 1.3 Anchors | `@app/core` anchor library (DOM ⇄ passage ⇄ code points) with exhaustive tests (overlaps, multi-passage, astral and combining characters) | 1.2 |
 | 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search (all working offline) | 1.3, 1.0b |
 | 1.5 Workspace + notes | Resizable split pane, Tiptap + Yjs editor with block ids, notes (+ note kinds), local autosave, revisions, mobile tab mode | 1.0b |
 | 1.5b Offline reading | Edition packages, "Download for offline" per edition/collection, storage manager, offline full-text search (FTS5), persistent-storage request, iOS install prompt | 1.2, 1.0b |
+| 1.5c Preaching mode | Full-screen read-only presentation of any document on the iPad: large adjustable text, themes, tap or pedal page turns, screen kept awake, works offline (§2.6) | 1.5 |
 | 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive with a "Sources and licences" section (generated on the device, so it also works offline) | 1.4, 1.5 |
 
 ### Phase 2: citations and writing projects
@@ -871,27 +905,20 @@ per-user monthly limits and usage page, owner's limit settings.
 
 ## 9. Decisions
 
-**Settled:**
+All Phase 0 questions are settled:
 
 | Question | Decision | Effect on the design |
 |---|---|---|
 | Hosting | Cheap and reliable | One ≈ $5–7/month VPS + off-site backups (§2.2, §2.4) |
-| Texts | No paid licences; public domain + open licences, handled correctly with zero legal risk | Rights rules enforced by the database. CCEL texts kept private to you until permission or OCR replacement (§4.5) |
-| AI | Groq free tier first; Claude Haiku 5.5 when limits are hit, within a monthly limit; per-user metering later | `ai.route` + `ai.budget` + `ai.usage` (§6.6) |
+| Texts | No paid licences; public domain + open licences, handled correctly | Rights rules enforced by the database (§4.5) |
+| CCEL (Church Fathers) | Used under CCEL's non-profit terms; no separate request | Owner-private editions with CCEL credited; revisit only when inviting the first user (§4.5) |
+| First import | KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton LXX; NPNF¹ 7, NPNF¹ 14, NPNF² 7 | Milestone 1.1 |
+| AI | Groq free tier first; Claude Haiku 5.5 when limits are hit, automatically, within **$2/month**; per-user metering | `ai.route` + `ai.budget` (default $2, `ask_before_paid = false`) + `ai.usage` (§6.6) |
 | Offline | Reading by download; writing offline always | Local-first PWA with sync (§2.5), built in Phase 1 |
-| Users | Just you now; later invitation-only, private, unconnected workspaces | Owner/member roles, invitations, RLS isolation; only the rights-cleared base library is shared (§2.4) |
-| Uploads | Users can add their own documents | Private shelf, rights declared at upload, quota (§4.6); Phase 2 (born-digital) and Phase 3 (scans) |
+| Devices | Laptop + iPad | iPad split screen in landscape, Home Screen install, **preaching mode** (§2.6) |
+| Users | Just you now; later invitation-only, private workspaces | Owner/member roles, invitations, RLS isolation (§2.4) |
+| Shared library | All users read the same public-domain library; bookmarks, notes, highlights, writing and uploads are each user's own | Base library shared read-only; everything else private (§2.4, §4.6) |
+| Uploads | Users can add their own documents | Private shelf, rights declared at upload, quota (§4.6) |
 
-**Still open:**
-
-1. **First import set:** confirm the suggested Phase 1 list in §4.5,
-   including CCEL's NPNF volumes as private editions while permission is
-   sought.
-2. **Devices:** which ones (Windows/Mac laptop, iPhone, iPad, Android)? iOS
-   affects how hard the app must push "Add to Home Screen".
-3. **Default AI limit** for you: $2/month suggested. Should paid calls happen
-   automatically within it, or ask each time? Both are supported
-   (`ai.budget.ask_before_paid`).
-4. **Shared base library for future users:** confirm that invited users may
-   *read* the same rights-cleared public-domain texts (stored once), with
-   everything they create kept private.
+**Next:** Phase 1, starting with milestone 1.0 (project scaffolding, server
+setup, backups) and 1.0b (the local-first core).
