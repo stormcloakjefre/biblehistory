@@ -1,0 +1,626 @@
+# Research Library & Writing Workspace — Phase 0 Architecture
+
+Status: **proposal for review**. No product features have been built. The
+schema in [`db/schema.sql`](../db/schema.sql) is executable, and
+[`db/validation/scenarios.sql`](../db/validation/scenarios.sql) shows that the
+source-location and citation model holds up under the hard cases (31 checks,
+all passing on PostgreSQL 16 + pgvector).
+
+---
+
+## 0. Summary
+
+| Decision | Recommendation |
+|---|---|
+| Shape | Web app: desktop-first, responsive single-pane on mobile. One private deployment. |
+| Language | TypeScript end-to-end (UI, API, shared domain library). Python only for the document-ingestion worker (Phase 3). |
+| Database | **PostgreSQL 16** as the single system of record: relational data, full-text search, trigram fuzzy search, vector search (pgvector), job queue. |
+| Files | S3-compatible object storage, content-addressed (`sha256/…`), originals immutable. |
+| Editor | ProseMirror (via Tiptap). Citations are inline nodes that hold only a `citationId`. |
+| Location model | **Edition → Passage → (passage, code-point offset) ranges = Anchor.** Every highlight, bookmark, citation, note link and AI evidence item points to an Anchor. |
+| AI | Provider-agnostic adapters for the LLM and embeddings. Hybrid retrieval (BM25-style FTS + vectors). The server checks every quotation before the UI shows it. |
+| Separation | Five Postgres schemas: `core`, `library` (source of truth), `study` (reading layer), `writing` (user's words), `ai`. |
+
+The most important property of the design: **a user can only ever point at
+words that exist in a specific edition, and the system knows when those words
+change.**
+
+---
+
+## 1. The existing repository
+
+The repository `stormcloakjefre/biblehistory` was **empty** at the start of
+this work: no commits, no default-branch content, no existing stack. There is
+nothing to migrate or stay compatible with, so every recommendation below is a
+fresh choice. That freedom also means the first Phase 1 task is project
+scaffolding (§7).
+
+This branch adds only:
+
+```
+docs/architecture.md          this document
+db/schema.sql                 reference schema (Postgres 16 + pgvector)
+db/validation/scenarios.sql   13 scenarios / 31 assertions against the schema
+db/validation/run.sh          runs them in a throwaway database
+README.md
+```
+
+---
+
+## 2. Recommended architecture
+
+### 2.1 Shape
+
+```
+ ┌──────────────────────── Browser (desktop-first SPA) ────────────────────────┐
+ │  Source reader (virtualised passages | pdf.js page view)   │  Editor (Tiptap) │
+ │  CSS Custom Highlight API overlays                         │  citation nodes  │
+ │                    shared @app/core: anchors, refs, citation formatting       │
+ └───────────────────────────────┬─────────────────────────────────────────────┘
+                                 │ HTTPS (typed RPC/REST, session cookie)
+ ┌───────────────────────────────▼─────────────────────────────────────────────┐
+ │ API server (Node/TypeScript)                                                  │
+ │  auth · library · study · writing · search · ai (provider adapters)           │
+ └──────┬───────────────────────────┬───────────────────────────┬──────────────┘
+        │ SQL (RLS: app.user_id)    │ S3 API                    │ LLM / embedding APIs
+ ┌──────▼──────────────┐   ┌────────▼────────┐        ┌─────────▼─────────┐
+ │ PostgreSQL 16       │   │ Object storage  │        │ Pluggable provider│
+ │ + pgvector, pg_trgm │   │ originals, page │        │ (Claude default)  │
+ │ + job queue tables  │   │ images, hOCR    │        └───────────────────┘
+ └──────▲──────────────┘   └────────▲────────┘
+        │ jobs                      │
+ ┌──────┴───────────────────────────┴──────┐
+ │ Workers: ingestion (Python: PyMuPDF,     │
+ │ OCRmyPDF/Tesseract, EPUB), indexing,     │
+ │ embedding, re-anchoring                  │
+ └──────────────────────────────────────────┘
+```
+
+### 2.2 Stack and rationale
+
+| Layer | Choice | Why | Rejected alternatives |
+|---|---|---|---|
+| UI | React + Vite SPA, TypeScript | The app is one long-lived interactive workspace behind a login. SSR adds complexity without benefit. | Next.js (server components get in the way of a stateful split-pane app); Svelte (smaller editor ecosystem) |
+| Panes | `react-resizable-panels` | Resizable, collapsible, persisted layout. Mobile collapses to tabs. | — |
+| Editor | Tiptap / ProseMirror | Schema-driven documents, custom inline nodes (citations, links), stable block ids, JSON storage, mature footnote patterns. | Lexical (viable, less mature for footnotes); Markdown-only (loses citation objects) |
+| Reader highlights | CSS Custom Highlight API (`CSS.highlights`) | Paints arbitrary ranges without mutating the DOM, so overlapping highlights never fight over `<span>` nesting. Shipped in all current engines; a `<mark>` fallback is easy. | Wrapping text in spans (breaks on overlaps) |
+| PDF view | pdf.js, with our own text layer for OCR pages | Shows the original page image. Highlights are drawn from stored line boxes. | — |
+| API | Node 22 + Fastify (or Hono), Zod-validated routes | Same language as the client, so anchor and reference code is shared rather than written twice. | Separate Python API (two domain models) |
+| ORM / migrations | Drizzle | SQL-first, so it can express composite FKs, generated columns, GiST/GIN indexes, RLS. | Prisma (weak at Postgres-specific features used here) |
+| Database | PostgreSQL 16 + pgvector + pg_trgm + unaccent + btree_gist | One store to back up. Transactional consistency between text, annotations and indexes. Full-text and vector search are good enough for a personal library (§5). | SQLite (weaker concurrency and RLS; reasonable for a future offline mode); separate search engine on day one (another moving part) |
+| Jobs | Postgres-backed queue (`pg-boss` or `graphile-worker`) | No Redis. Jobs commit atomically with the data they produce. | BullMQ/Redis |
+| Ingestion | Python worker: PyMuPDF, OCRmyPDF + Tesseract 5 (`eng`, `grc`, `lat`, `heb`), `ebooklib`, `lxml` | The PDF/OCR/EPUB ecosystem is far stronger in Python. It talks to the API only through the database and object storage. | Node PDF libraries (weaker text geometry) |
+| Auth | Self-hosted library (e.g. Better Auth): passkeys + password + TOTP | Private data, no third-party identity store needed. Multi-user-ready schema from day one. | Hosted auth (fine too; one more processor of personal data) |
+| Hosting | One small VPS or a managed Postgres + container host. Docker Compose for local dev. | Personal scale. Low cost. Easy to move. | Kubernetes (unneeded) |
+
+### 2.3 Repository layout (Phase 1)
+
+```
+apps/web            React SPA (reader, editor, library views)
+apps/api            Fastify server, routes per bounded context
+packages/core       domain logic shared by web + api:
+                      anchors (DOM ⇄ passage offsets, code points ⇄ UTF-16),
+                      reference parsing ("Jn 3:5", "Aug. Tract. 12.5"),
+                      citation formatting, ProseMirror schema
+packages/db         Drizzle schema + migrations (must match db/schema.sql)
+workers/ingest      Python ingestion / OCR worker
+importers/          one-off structured-text importers (OSIS/USFM, ThML, TEI)
+db/                 reference schema + validation scenarios
+docs/
+```
+
+### 2.4 Privacy, security, data ownership
+
+* Every user-data row carries `user_id`. The API sets `app.user_id` per
+  transaction, and **Postgres row-level security** enforces ownership as
+  defence in depth (scenario S12).
+* Library content is shared or private per work and edition (`owner_user_id`
+  null = shared). A scanned personal copy of a copyrighted book is private, and
+  RLS hides its passages from other users.
+* AI calls send only the retrieved passages and the question, never the whole
+  library. The provider and model are recorded on every message.
+* **Export** (Phase 1, not an afterthought): a single archive containing
+  documents as Markdown + Pandoc footnotes and as ProseMirror JSON; notes;
+  highlights and bookmarks as W3C Web Annotation JSON-LD; citations and
+  bibliography as CSL-JSON; and a manifest of editions with content hashes.
+* **Backups:** nightly `pg_dump` + WAL archiving (point-in-time recovery),
+  object-storage versioning, and a documented, tested restore drill.
+
+---
+
+## 3. Data model
+
+### 3.1 Layers
+
+```
+library   Work ─< Edition ─< Section (tree) ─< Passage >─ Page
+              │        └─< SourceFile, IngestionRun     └─< PassageRevision
+              └─< WorkAuthor >─ Person        Edition ─< EditionContributor >─ Person
+
+study     Anchor (edition, start passage+offset, end passage+offset, exact/prefix/suffix)
+            ├── Highlight (1:1)      ├── Bookmark (n:1)     └── ReadingPosition (per edition)
+          Tag ─< Tagging (exclusive arc → edition | bookmark | highlight | document | project)
+
+writing   Project ─< ProjectItem (outline tree; exclusive arc → document | bookmark | highlight | edition)
+          Document (notes AND long-form) ─< DocumentRevision
+          Citation ──> Anchor;  DocumentCitation, DocumentLink  (derived from content)
+
+ai        LibraryChunk(passage range) ─< ChunkEmbedding(model)   DocumentChunk(block ids)
+          Conversation ─< Message ─< Evidence ──> Anchor | Document block
+```
+
+```mermaid
+erDiagram
+  WORK ||--o{ EDITION : "has"
+  EDITION ||--o{ SECTION : "structured as"
+  EDITION ||--o{ PASSAGE : "contains"
+  EDITION ||--o{ PAGE : "printed on"
+  EDITION ||--o{ SOURCE_FILE : "original files"
+  SECTION ||--o{ PASSAGE : "groups"
+  PASSAGE ||--o{ PASSAGE_REVISION : "text history"
+  PASSAGE ||--o{ ANCHOR : "start / end"
+  ANCHOR ||--o| HIGHLIGHT : ""
+  ANCHOR ||--o{ BOOKMARK : ""
+  ANCHOR ||--o{ CITATION : ""
+  ANCHOR ||--o{ AI_EVIDENCE : ""
+  CITATION ||--o{ DOCUMENT_CITATION : "used in"
+  DOCUMENT ||--o{ DOCUMENT_CITATION : ""
+  DOCUMENT ||--o{ DOCUMENT_REVISION : ""
+  PROJECT ||--o{ PROJECT_ITEM : "outline"
+  PROJECT_ITEM }o--o| DOCUMENT : ""
+  PROJECT_ITEM }o--o| BOOKMARK : ""
+  PASSAGE ||--o{ LIBRARY_CHUNK : "start / end"
+```
+
+### 3.2 How the brief's conceptual entities map to tables
+
+| Brief entity | Where it lives | Notes |
+|---|---|---|
+| User | `core.app_user` | |
+| LibraryCollection | `library.collection`, `collection_edition` | |
+| Source | `library.work` | The abstract work (Augustine, *Tractates on John*). |
+| SourceEdition | `library.edition` | A concrete text (NPNF¹ vol. 7, trans. Gibb, 1888). **Annotations attach here.** Holds bibliographic, licence and acquisition metadata. |
+| SourceFile | `library.source_file` | Content-addressed originals, page images, OCR output. |
+| SourceSection | `library.section` | Logical tree (book/chapter/tractate/heading). Optional. |
+| SourcePassage | `library.passage` | Atomic addressable text unit. |
+| SourceLocation | `study.anchor` | The single location primitive. |
+| — (physical) | `library.page` | Physical pages, kept separate from logical structure. |
+| ReadingProgress | `study.reading_position` | One row per user × edition. |
+| Bookmark, Highlight | `study.bookmark`, `study.highlight` | Separate objects. A passage can have both. |
+| Annotation | `highlight.comment` (short marginal note) **or** a `note` document that cites the anchor | Avoids a third overlapping "annotation" concept. |
+| Note | `writing.document` with `kind = 'note'` (+ `note_kind`: observation, question, argument, …) | Same editor, citations and links as long-form writing. A note can be promoted to a draft by changing `kind`. |
+| Tag | `study.tag`, `study.tagging` | |
+| WritingProject | `writing.project` | Sermon series, book, article series, study. |
+| WritingDocument | `writing.document` | |
+| DocumentSection | `writing.project_item` (outline tree) **+** headings inside a document | A book is a project whose outline items are chapter documents. Within a document, sections are headings with stable block ids. |
+| Citation | `writing.citation` | Persistent object. The document only holds `{citationId}`. |
+| CitationTarget | `citation.anchor_id → study.anchor` | One target per citation. Multi-target footnotes ("cf. A; B") are several citation nodes in one footnote. |
+| DocumentRevision | `writing.document_revision` | Snapshots (periodic, manual, before restore, before accepting AI text). |
+| SearchIndexRecord | Generated `tsvector` columns + `ai.*_chunk` tables | No separate table: indexes live beside the data and cannot drift from it. |
+
+### 3.3 Key modelling decisions
+
+1. **Work vs Edition.** "John 3:5" is a property of the work; "*born of water
+   and of the Spirit*" is a property of the KJV edition. Citations, highlights
+   and quotations always bind to an **edition**, so a different translation is
+   never silently substituted. Cross-edition questions ("everything I've
+   marked on John 3:5") go through **canonical references** (§6.2), not by
+   moving annotations.
+2. **Two independent hierarchies.** The *logical* hierarchy is sections and
+   passages. The *physical* hierarchy is pages and line boxes. A paragraph can
+   cross a page break (`passage.page_breaks`). A page holds many passages. A
+   PDF with no detectable structure has passages but no sections, and still
+   works.
+3. **Notes and long-form documents share one table.** The brief's notes need
+   everything documents need: rich text, citations, links, search, reuse
+   across projects. One table avoids two editors and two citation paths.
+4. **Projects reference, never copy.** `project_item` is an outline tree whose
+   leaves point to documents, bookmarks, highlights or editions. The same note
+   sits in many projects (S6).
+5. **Derived indexes are rebuilt from content.** The ProseMirror JSON is the
+   truth for what a document contains. `document_citation` and
+   `document_link` are rebuilt on save, so "where is this passage cited?" and
+   backlinks are always consistent with the text (S5).
+6. **Exclusive-arc foreign keys** (`num_nonnulls(...) = 1`) instead of
+   polymorphic `(type, id)` strings, so every reference keeps database-level
+   integrity.
+7. **Composite foreign keys `(edition_id, passage_id)`** make it impossible
+   for an anchor, reading position or chunk to pair an edition with another
+   edition's passage (S2).
+
+---
+
+## 4. Source ingestion and document storage
+
+### 4.1 Storage
+
+* **Originals are immutable and content-addressed** (`sha256/ab/cd/<hash>`).
+  Re-importing the same file is a no-op. A corrected scan is a new file.
+* Derived artefacts (page images, OCR hOCR/ALTO with word boxes and
+  confidences, extracted text) are stored as `source_file` rows with a role.
+  They can be regenerated but are kept, because annotations may depend on
+  them.
+* Passage text is stored **NFC-normalised** in Postgres. The original
+  formatting (italics, red letters, translator's notes, poetry indentation)
+  is stored as offset spans in `passage.markup`, so plain text stays the
+  single thing offsets count over.
+
+### 4.2 Pipeline (every source type)
+
+Each stage is a job. Stage results and quality metrics go to
+`library.ingestion_run`.
+
+1. **Register:** create Work and Edition, with mandatory licence status
+   (`public_domain | open_license | licensed | personal_copy | unknown`).
+   Upload the original.
+2. **Extract:** format-specific (table below).
+3. **Structure:** build the section tree from markup, TOC, bookmarks or
+   headings. Fall back to pages only.
+4. **Passage-ise:** split into passages (verse, paragraph or block). Assign
+   `seq`, a **stable `passage_key`**, page spans and line geometry.
+5. **Canonicalise:** assign `canon_ref` / `canon_range` (Bible ordinals,
+   work references).
+6. **Index:** the `tsvector` is generated automatically. Then enqueue chunking
+   and embedding.
+7. **Quality:** record OCR confidence per page and passage, count suspicious
+   tokens, and flag the edition `needs_review` above thresholds.
+8. **Reconcile** (re-ingest only): §4.4.
+
+| Format | Extraction | Passage unit | Location data |
+|---|---|---|---|
+| Structured Bible (OSIS, USFM/USX, Zefania) | Importer per format | verse (+ paragraph/poetry markers in markup) | `John.3.16`, versification scheme |
+| Structured patristic texts (CCEL ThML, TEI, First1KGreek TEI) | XML importer | paragraph / numbered section | work ref (`Aug.Tract.Io.12.5`), printed page milestones → `page_breaks` |
+| HTML / plain text | Readability-style cleanup → headings/paragraphs | paragraph | heading path + paragraph |
+| EPUB | Spine order → XHTML → same as HTML | paragraph | chapter / heading + paragraph (no CFI dependency) |
+| PDF with text layer | PyMuPDF blocks, lines and spans with bboxes; header/footer and hyphenation repair | text block / paragraph | page index + printed label + line boxes |
+| Scanned PDF / images | OCRmyPDF (Tesseract 5) → hOCR with word confidences. Optional Kraken for polytonic Greek. Optional cloud OCR only with explicit consent. | text block | as above + `ocr_confidence`, `text_status = ocr_unreviewed` |
+
+### 4.3 OCR is never trusted
+
+* The original page image is always one click away. The **verification view**
+  shows the passage text beside the cropped page region (from
+  `passage.geometry`).
+* The user can correct text. A correction writes `passage_revision` (the OCR
+  text is kept), bumps `text_version`, and sets `text_status =
+  user_corrected` (S4).
+* Low-confidence passages are visibly marked in the reader. A citation to OCR
+  text defaults to `needs_verification`.
+
+### 4.4 Re-ingestion without orphaning annotations
+
+When an edition is re-ingested (a better scan, a fixed importer):
+
+* Passages are matched by `passage_key`, then by text hash, then by fuzzy
+  alignment. Matched passages **keep their UUID**. Changed text goes through
+  `passage_revision`.
+* Anchors on changed passages appear in `study.anchor_drift`. The
+  re-anchoring job looks for `exact` (with `prefix`/`suffix`
+  disambiguation) in the new text:
+  * one unambiguous match → offsets updated, `status = reanchored` (the quoted
+    words are identical, so the citation stays honest);
+  * otherwise → `status = needs_review`. The anchor is never silently moved
+    onto different words.
+* A **different edition is never a re-ingest.** A new translation or printing
+  is a new `edition` row.
+
+### 4.5 Initial corpus (licence check required at ingestion)
+
+* **Bible, public domain:** KJV (Crown patent restrictions in the UK), ASV,
+  WEB, Berean Standard Bible (dedicated to the public domain in 2023),
+  Douay-Rheims (Challoner), Brenton's LXX English. Greek NT: SBLGNT (now CC BY
+  4.0; confirm current terms), Robinson-Pierpont Byzantine (public domain).
+  Hebrew: Westminster Leningrad Codex (public domain). LXX Greek: Swete
+  (public domain). *Rahlfs-Hanhart, NA28, ESV, NIV and NASB are copyrighted.*
+  They may only be added as `licensed` or `personal_copy`, private, with
+  quotation limits respected.
+* **Fathers:** the Schaff/Roberts-Donaldson ANF, NPNF¹ and NPNF² volumes (19th
+  century, public domain). CCEL's ThML editions are the best-structured
+  source, but check CCEL's terms for the markup. Do not bulk-import
+  transcriptions whose site claims its own copyright without permission.
+  Original languages: First1KGreek / Open Greek and Latin (CC BY-SA), Migne
+  PG/PL scans (public domain) via OCR.
+
+---
+
+## 5. Search
+
+### 5.1 Full-text (Phase 1)
+
+* A generated `tsvector` on `library.passage` (per-edition text-search config:
+  `english` for English, `library.simple_unaccent` for Greek, Latin and Hebrew
+  so `λογος` finds `λόγος` — S8), on `writing.document` (title weighted
+  above body), and an expression index over highlight text + comment.
+* `pg_trgm` for fuzzy matching of titles, names and misspellings
+  ("Nicodemvs" → Nicodemus, S8).
+* Search is scoped by facets: collection, work kind, author, edition, date
+  range, canonical range ("only John 3"), and the user's tags.
+* **Scale check:** a Bible translation is about 31k verses. All 38 ANF/NPNF
+  volumes are a few hundred thousand paragraphs. Postgres GIN handles that
+  comfortably on modest hardware. If ranking quality becomes the limit,
+  `pg_search` (BM25 inside Postgres) or an external Meilisearch/Typesense
+  index can be added behind the same search API without changing the data
+  model.
+
+### 5.2 Semantic search (Phase 4; schema ready now)
+
+* **Chunks follow passage boundaries.** An `ai.library_chunk` is a run of
+  consecutive passages (≈200–400 tokens, never splitting a passage unless one
+  passage alone is too long). It stores `start_passage_id` and
+  `end_passage_id`. So **every semantic hit maps back to exact passages, and
+  from there to an anchor and a citation** (S11).
+* **Embeddings are per model.** `ai.embedding_model` registers provider,
+  model and dimensions. Vectors are stored per (chunk, model), with one
+  partial HNSW index per model (`(embedding::vector(N)) … where model_id =
+  k`). Switching providers means re-embedding in the background while the old
+  index keeps serving.
+* Candidates to benchmark on this corpus (Greek/Latin terms inside English
+  prose): a hosted multilingual model (Voyage, OpenAI, Cohere) and a local
+  open model (e.g. BGE-M3) for offline or private use. Choose by measured
+  retrieval quality on a small labelled set of questions.
+* **Hybrid retrieval:** run full-text and vector queries in parallel, fuse
+  with reciprocal-rank fusion, optionally re-rank, then diversify by edition
+  and author so one prolific source doesn't drown the rest. The user's own
+  notes (`ai.document_chunk`) are a separate, clearly labelled result set.
+
+---
+
+## 6. Passages, anchors, bookmarks, highlights and citations
+
+### 6.1 Three levels of identity
+
+| Level | Identity | Stable across | Example |
+|---|---|---|---|
+| **Canonical reference** | `canon_ref` text + `canon_range` int range | editions and translations of the same work | `John.3.5` → `[43003005, 43003006)` · `Aug.Tract.Io.12.5` |
+| **Passage** | UUID (+ `passage_key` unique per edition) | re-ingestion of the same edition | KJV `John.3.5` · NPNF `tr12.p5` · scan `pg0011.b01` |
+| **Anchor** | UUID → (edition, start passage, start offset, end passage, end offset) + `exact`/`prefix`/`suffix` | text corrections (via re-anchoring) | "born of water and of the Spirit" |
+
+* **Bible ordinals** encode `BBCCCVVV` as one integer
+  (`library.bible_ord`), so a verse range is an `int4range`, and "anything
+  touching John 3:5" is an indexed `&&` (overlap) query across all editions
+  (S2). Editions record their **versification** (KJV, LXX, Vulgate, MT). A
+  mapping table for Psalms and Malachi numbering differences is a Phase 1
+  task.
+* **Non-biblical works** use a work-specific reference scheme
+  (`work.ref_scheme`, e.g. CTS-style `Aug.Tract.Io.12.5`). This lets the
+  English NPNF paragraph and the Latin PL column of the same section be
+  aligned without pretending they are the same text.
+* **Pages are a locator, not an identity.** Printed page labels are stored
+  only when extracted (`page.page_label`, never guessed). Physical PDF page
+  indexes are stored separately. Citation text uses printed labels when
+  known, otherwise "PDF p. N" explicitly.
+
+### 6.2 Offsets
+
+* Offsets are **Unicode code points into NFC passage text**. Postgres counts
+  code points natively. The browser works in UTF-16 units, so `@app/core`
+  converts at the boundary. Without this, every astral character and every
+  decomposed Greek accent would shift highlights. The database rejects
+  non-NFC text (S9).
+* A multi-passage range joins passages with a single `\n` when resolving
+  `exact` (`study.resolve_text`). The client builds `exact` from the passage
+  model with the same rule, never from DOM `toString()`.
+* The database refuses an anchor whose `exact` does not equal the source text
+  at the given offsets (S1). An annotation cannot be created on words that are
+  not there.
+
+### 6.3 Anchor lifecycle
+
+1. **Create.** The selection in the reader is mapped to DOM range → (passage
+   element `data-passage-id`, UTF-16 offset) → code-point offset. The client
+   sends `{edition, start, end, exact, prefix(32), suffix(32)}`. A database
+   trigger validates it and stamps passage `text_version`s and the derived
+   `canon_range`.
+2. **Render.** The reader fetches anchors for the passages in view (indexed by
+   start and end passage) and paints them as `Highlight` ranges.
+3. **Drift.** If a covered passage's `text_version` changes, the anchor
+   appears in `study.anchor_drift`.
+4. **Re-anchor or review** (§4.4). Status is visible in the UI. A
+   `needs_review` highlight shows the original `exact` beside the current
+   text.
+
+Collapsed anchors (start = end) represent pure locations, such as "resume
+here" bookmarks.
+
+### 6.4 Reading progress, bookmarks, highlights
+
+* **Reading position:** one row per (user, edition): passage + offset, upserted
+  (debounced) as the reader scrolls. "Continue reading" lists editions by
+  `updated_at` (S13). Manual "resume here" points are `bookmark.kind =
+  'resume'`.
+* **Bookmark:** anchor + title + note + tags. It can be attached to any number
+  of projects via `project_item` without belonging to them (S6).
+* **Highlight:** anchor (1:1) + user-defined style (`highlight_style`:
+  colour + *meaning*, e.g. "Christology") + optional short comment. Longer
+  thoughts are notes that cite the same anchor. The reader's side panel shows
+  both together.
+* All three are searchable (highlight text + comment, bookmark title + note),
+  filterable by edition, author, tag and date, and navigable (anchor →
+  edition + passage → scroll + flash).
+
+### 6.5 Citations
+
+**Insert (reader → editor).**
+
+1. Select text, then choose *Insert quotation*, *Insert citation* or *Cite as
+   paraphrase*.
+2. The API creates an anchor + `writing.citation{kind, quoted_text snapshot}`
+   in one transaction.
+3. The editor inserts a block quote or inline quotation (for quotations) and a
+   `citation` inline node `{citationId}` that renders as a footnote marker.
+   Footnote numbering is computed at render time and never stored.
+
+**Navigate (editor → reader).** Clicking the footnote resolves citation →
+anchor → edition + passage. The **left pane** opens there, scrolls the range
+into view with surrounding context, and flashes it. The editor's cursor and
+scroll are untouched (pane state is independent; §6.7).
+
+**Format.** The footnote text is *generated* from edition metadata + anchor,
+never typed. Examples:
+- `John 3:5 (KJV).`
+- `Augustine, Tractates on the Gospel of John 12.5 (NPNF¹ 7:84–85), trans. John Gibb.`
+  The page range is derived from `page_breaks` (S3).
+
+Version 1 has one consistent house format. Later, CSL styles (citeproc-js)
+use `edition.csl`, which is stored from day one.
+
+**Integrity rules.**
+
+| Rule | Mechanism |
+|---|---|
+| Quotation vs paraphrase vs reference | `citation.kind`. Quotations require `quoted_text`. |
+| Never substitute another edition | Citation → anchor → one edition (composite FKs). Cross-translation comparison is a reader feature, never a citation rewrite. |
+| Verification status | `unverified` / `needs_verification` / `verified`. `verified` stores the hash of the anchored text at that moment. |
+| Detect stale verification | If the anchored text's hash ≠ `verified_against_hash`, the status reverts to `needs_verification` (S7). |
+| Detect edited quotations | On save, the quotation text in the document is compared with `quoted_text` and the source. Ellipses and bracketed insertions are allowed but flagged for review. |
+| OCR sources | Citation defaults to `needs_verification`. The verify action opens the page-image comparison. |
+| Never fabricate locators | Page labels come only from `page.page_label`, references only from `canon_ref`/sections. Missing data is shown as missing. |
+| Survives reorganisation | The document stores only `citationId`. Moving paragraphs, documents or projects never touches the citation (S5). |
+
+### 6.6 AI grounding protocol (Phase 4)
+
+1. **Retrieve** with hybrid search (§5.2). Each candidate is a passage range
+   with a short-lived handle `[P17]` and its bibliographic label.
+2. **Generate.** Send the passages as separate content blocks and require
+   every claim to reference the handles. With Claude (the default adapter;
+   `claude-opus-5-5`) the Messages API's built-in **citations** feature
+   returns `cited_text` with block-level locations, which map one-to-one to
+   our passages. Other providers use a structured output schema
+   (`{text, evidence:[{handle, quote?}]}`).
+3. **Verify server-side, for every provider.** Each handle must be one that
+   was actually retrieved. Each quotation must occur **verbatim** in the
+   resolved anchor text. Failures are marked `quote_verified = false` and
+   shown as *unsupported*, never quietly dropped (S10 catches a fabricated
+   quote).
+4. **Store** `ai.message` (provider, model, retrieval trace) + `ai.evidence`
+   rows → anchors, so every significant claim can be inspected.
+5. **Present** AI output in its own panel with distinct styling for source
+   quotation, paraphrase, synthesis and the user's own notes. Nothing enters a
+   document unless the user chooses *Insert*. Inserted text carries a
+   `provenance: ai` mark (with `messageId`) until the user edits or clears it.
+   A revision snapshot is taken before insertion.
+6. **Missing evidence.** If retrieval returns nothing relevant, the assistant
+   says so. The prompt forbids answering from general knowledge without
+   labelling it as such.
+
+### 6.7 Workspace state
+
+`left pane {edition, passage, offset}`, `right pane {document, selection,
+scroll}`, split ratio and pane collapse are persisted per user (and per
+device for layout). Opening a source from a citation changes only the left
+pane. On mobile the same state drives a two-tab layout (Reader ⇄ Editor) with
+a persistent "back to where I was" control.
+
+### 6.8 Validation results
+
+`db/validation/run.sh` loads the schema and runs these scenarios against real
+Postgres:
+
+| # | Scenario | Result |
+|---|---|---|
+| S1 | Highlight crossing a chapter boundary (John 2:25–3:2). Mismatched `exact` and reversed ranges rejected. | ✅ |
+| S2 | "Everything on John 3:5" across KJV + WEB via `canon_range`. Cross-edition pairing rejected (trigger + composite FK). | ✅ |
+| S3 | Patristic quotation crossing a printed page break → `NPNF1 7:84–85`, derived from data. | ✅ |
+| S4 | OCR correction: history kept, versions bumped, unchanged quote re-anchored (offset 47 → 53), changed quote flagged `needs_review`. | ✅ |
+| S5 | Citation survives moving the document to another project and moving its paragraph into another document. | ✅ |
+| S6 | One note and one bookmark listed in two projects without copies. Exclusive arc enforced. | ✅ |
+| S7 | Verified citation detected as stale after a source text change. | ✅ |
+| S8 | Full-text across editions, accent-insensitive Greek, highlight + comment search, fuzzy misspelling. | ✅ |
+| S9 | Greek code-point offsets. NFD text rejected. | ✅ |
+| S10 | AI evidence: genuine quote verified, fabricated quote caught. | ✅ |
+| S11 | Vector nearest-neighbour → chunk → exact passages (per-model partial HNSW index). | ✅ |
+| S12 | RLS: another user cannot see private highlights or a private scanned import, but can read the shared KJV. | ✅ |
+| S13 | Reading position upsert/resume. | ✅ |
+
+Two issues the run itself caught and fixed: an anchor naming the wrong
+edition was rejected for the wrong reason (an explicit edition check was
+added to the trigger), and the citation formatter's work-reference
+derivation was wrong. That is the point of running the model rather than
+only describing it.
+
+---
+
+## 7. Phased plan
+
+### Phase 1: core library and split-screen reader
+
+| Milestone | Contents | Depends on |
+|---|---|---|
+| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Postgres + MinIO), auth, RLS wiring, Drizzle schema matching `db/schema.sql`, backup script | — |
+| 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, SBLGNT), ThML importer for 2–3 NPNF volumes, `bible_book` + versification data | 1.0 |
+| 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
+| 1.3 Anchors | `@app/core` anchor library (DOM ⇄ passage ⇄ code points) with exhaustive tests (overlaps, multi-passage, astral and combining characters) | 1.2 |
+| 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search | 1.3 |
+| 1.5 Workspace + notes | Resizable split pane, Tiptap editor with block ids, notes (+ note kinds), autosave + optimistic concurrency, revisions, mobile tab mode | 1.0 |
+| 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive | 1.4, 1.5 |
+
+### Phase 2: citations and writing projects
+Citation insert (quotation, citation, paraphrase), footnote rendering and
+formatter, click-through navigation with context flash, verification workflow
+and stale detection, projects + outline tree (sermon series, book chapters),
+document statuses, backlinks ("cited in…", "linked from…"), document link
+nodes.
+*Depends on 1.3–1.5.* **Completes MVP acceptance criteria 1–10.**
+
+### Phase 3: document ingestion
+Python worker, PDF text-layer extraction with geometry, pdf.js page view with
+overlay highlights, OCR pipeline + confidence surfacing, verification view +
+text correction, EPUB/HTML import, re-ingestion reconciliation +
+re-anchoring job, ingestion quality dashboard.
+*Depends on Phase 1 anchors.* PDF anchors reuse the same model, plus geometry.
+
+### Phase 4: AI research
+Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence
+panel, compare-authors-on-a-passage, summarise-section, project-aware
+suggestions, provider adapters (Claude default + at least one other, to keep
+the abstraction honest), cost and usage tracking.
+*Depends on Phases 1–2; best after 3 so scanned material is included.*
+
+### MVP acceptance criteria → where they are met
+
+| # | Criterion | Milestone |
+|---|---|---|
+| 1 | Open and navigate a source | 1.2 |
+| 2 | Writing document beside source | 1.5 |
+| 3 | Highlight a passage | 1.4 |
+| 4 | Bookmark + note | 1.4 |
+| 5 | Return to the same reading position | 1.4 |
+| 6 | Search highlights and bookmarks | 1.4 |
+| 7 | Insert quotation with linked citation | 2 |
+| 8 | Click citation → exact passage | 2 |
+| 9 | Notes independent of projects | 1.5 |
+| 10 | Sermon/article linked to sources and notes | 2 |
+
+---
+
+## 8. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| DOM ⇄ offset mapping bugs (UTF-16 vs code points, combining marks, markup spans) | Highlights land on wrong words | Single shared library, property-based tests, DB trigger rejects mismatched `exact` |
+| Source licensing (modern translations, site-claimed transcriptions) | Legal exposure; unusable data | Licence is a required field. Private by default for anything not public domain or open. Ingestion checklist. |
+| Versification differences (Psalms LXX/MT, Malachi 4, Joel, deuterocanon) | Cross-edition queries miss or mis-match verses | `edition.versification` + a mapping table before adding non-KJV-versified editions |
+| OCR quality on polytonic Greek and 19th-century typefaces | Poor search, wrong quotations | Confidence surfacing, verification view, Kraken option, `needs_verification` default |
+| Re-ingestion orphaning annotations | Lost work | Key/hash/fuzzy passage matching, anchor drift view, `needs_review` instead of silent moves |
+| AI hallucinated quotations or sources | Undermines trust, the product's core promise | Retrieval-only handles, server-side verbatim checks, evidence storage, no auto-insertion |
+| Editor complexity (footnotes, citations, large manuscripts) | Slow Phase 2 | ProseMirror/Tiptap with a small custom schema. Documents are chapters, not whole books. |
+| Postgres full-text ranking quality | Mediocre search relevance | Facets + trigram now. BM25 (`pg_search`) or external index later behind the same API. |
+| Scope creep before the MVP | Never ships | Phases gated by the MVP criteria table |
+
+## 9. Decisions needed from you before Phase 1
+
+1. **Hosting:** a small VPS you control (cheapest, most private), or managed
+   Postgres + container hosting (less upkeep)?
+2. **Users:** just you for now (multi-user-ready schema, but no sharing UI), or
+   a few trusted collaborators early?
+3. **First corpus:** confirm the Phase 1 import set: KJV, WEB, BSB, SBLGNT, and
+   which NPNF/ANF volumes first (e.g. Augustine on John, Chrysostom on John,
+   Cyril of Jerusalem's catechetical lectures)?
+4. **Modern translations:** do you hold licences (or want personal-copy
+   imports) for ESV, NASB, NA28 and the like? This determines how much private
+   ingestion matters early.
+5. **AI provider and budget:** Claude as default adapter with a second
+   provider for portability, and whether a local embedding model is a
+   requirement.
+6. **Offline use:** is reading and writing without connectivity a
+   requirement? It would favour adding a local-first sync layer, a notable
+   architecture change best decided now.
