@@ -1,0 +1,897 @@
+# Research Library & Writing Workspace — Phase 0 Architecture
+
+Status: **proposal for review, revision 3**. It includes the owner's
+decisions: cheap and reliable hosting; public-domain and properly attributed
+open-licence texts only; Groq's free tier first, then Claude Haiku within a
+per-user monthly limit; offline reading by download and offline writing
+always; a single user now, with gated, private, invitation-only workspaces
+later; and personal document uploads. No product features have been built. The schema in
+[`db/schema.sql`](../db/schema.sql) is executable, and
+[`db/validation/scenarios.sql`](../db/validation/scenarios.sql) shows that the
+source-location, citation and offline-sync model holds up under the hard cases
+(17 scenarios, 55 checks, all passing on PostgreSQL 16 + pgvector).
+
+---
+
+## 0. Summary
+
+| Decision | Recommendation |
+|---|---|
+| Shape | **Installable web app (PWA)**: desktop-first, single pane on mobile. Works offline: **writing always**, reading for any source you download. |
+| Hosting | One small VPS (≈ $5–7/month) running Docker Compose, with nightly off-site backups. Offline-first means a server outage never stops you working. |
+| Language | TypeScript end-to-end (UI, API, shared domain library). Python only for the document-ingestion worker (Phase 3). |
+| Database | **PostgreSQL 16** on the server as the single system of record: relational data, full-text search, trigram fuzzy search, vector search (pgvector), job queue. **SQLite (WASM)** on each device holds your notes, writing and downloaded sources. |
+| Sync | Per-user change log (pull since the last revision) + queued offline writes. Document bodies use **Yjs** so offline edits on two devices merge. |
+| Files | Content-addressed (`sha256/…`), originals immutable. Local disk on the VPS behind an S3-style interface, backed up off-site. |
+| Editor | ProseMirror (via Tiptap). Citations are inline nodes that hold only a `citationId`. |
+| Location model | **Edition → Passage → (passage, code-point offset) ranges = Anchor.** Every highlight, bookmark, citation, note link and AI evidence item points to an Anchor. |
+| AI | **Groq's free tier first; when its limits are hit, Claude Haiku 5.5 within a per-user monthly limit** set by you (§6.6). Free local embedding model. The server checks every quotation before the UI shows it, whichever model wrote it. |
+| Corpus | **Public domain, plus open-licence texts with legally correct attribution** (§4.5). Rights rules are enforced by the database. |
+| Users | You alone for now. Later: **invitation-only, private workspaces**. Users share nothing except the read-only base library (§2.4). |
+| Uploads | Each user can add their own documents (PDF, EPUB, HTML, text) to a **private** shelf of their library (§4.6). |
+| Separation | Five Postgres schemas: `core`, `library` (source of truth), `study` (reading layer), `writing` (user's words), `ai`. |
+
+The most important property of the design: **a user can only ever point at
+words that exist in a specific edition, and the system knows when those words
+change.**
+
+---
+
+## 1. The existing repository
+
+The repository `stormcloakjefre/biblehistory` was **empty** at the start of
+this work: no commits, no default-branch content, no existing stack. There is
+nothing to migrate or stay compatible with, so every recommendation below is a
+fresh choice. That freedom also means the first Phase 1 task is project
+scaffolding (§7).
+
+This branch adds only:
+
+```
+docs/architecture.md          this document
+db/schema.sql                 reference schema (Postgres 16 + pgvector)
+db/validation/scenarios.sql   17 scenarios / 55 assertions against the schema
+db/validation/run.sh          runs them in a throwaway database
+README.md
+```
+
+---
+
+## 2. Recommended architecture
+
+### 2.1 Shape
+
+```
+ ┌──────────────────────── Device: installable PWA (desktop-first) ─────────────┐
+ │  Source reader (virtualised passages | pdf.js page view)   │  Editor (Tiptap │
+ │  CSS Custom Highlight API overlays                         │  + Yjs)         │
+ │                    shared @app/core: anchors, refs, citation formatting       │
+ │  Local SQLite (WASM, OPFS): notes, writing, highlights, bookmarks, progress,  │
+ │  downloaded editions + FTS5 search · outbox of offline changes · service worker│
+ └───────────────────────────────┬─────────────────────────────────────────────┘
+                                 │ HTTPS when online: sync (pull/push), search, AI
+ ┌───────────────────────────────▼─────────────────────────────────────────────┐
+ │ API server (Node/TypeScript)                                                  │
+ │  auth · library · study · writing · search · ai (provider adapters)           │
+ └──────┬───────────────────────────┬───────────────────────────┬──────────────┘
+        │ SQL (RLS: app.user_id)    │ storage API               │ LLM APIs
+ ┌──────▼──────────────┐   ┌────────▼────────┐        ┌─────────▼─────────┐
+ │ PostgreSQL 16       │   │ File store (disk│        │ Pluggable provider│
+ │ + pgvector, pg_trgm │   │ + off-site copy)│        │ Groq free → Haiku │
+ │ + job queue tables  │   │ originals, hOCR │        └───────────────────┘
+ └──────▲──────────────┘   └────────▲────────┘
+        │ jobs                      │
+ ┌──────┴───────────────────────────┴──────┐
+ │ Workers: ingestion (Python: PyMuPDF,     │
+ │ OCRmyPDF/Tesseract, EPUB), indexing,     │
+ │ embedding, re-anchoring                  │
+ └──────────────────────────────────────────┘
+```
+
+### 2.2 Stack and rationale
+
+| Layer | Choice | Why | Rejected alternatives |
+|---|---|---|---|
+| UI | React + Vite SPA, TypeScript | The app is one long-lived interactive workspace behind a login. SSR adds complexity without benefit. | Next.js (server components get in the way of a stateful split-pane app); Svelte (smaller editor ecosystem) |
+| Panes | `react-resizable-panels` | Resizable, collapsible, persisted layout. Mobile collapses to tabs. | — |
+| Editor | Tiptap / ProseMirror | Schema-driven documents, custom inline nodes (citations, links), stable block ids, JSON storage, mature footnote patterns. | Lexical (viable, less mature for footnotes); Markdown-only (loses citation objects) |
+| Reader highlights | CSS Custom Highlight API (`CSS.highlights`) | Paints arbitrary ranges without mutating the DOM, so overlapping highlights never fight over `<span>` nesting. Shipped in all current engines; a `<mark>` fallback is easy. | Wrapping text in spans (breaks on overlaps) |
+| PDF view | pdf.js, with our own text layer for OCR pages | Shows the original page image. Highlights are drawn from stored line boxes. | — |
+| API | Node 22 + Fastify (or Hono), Zod-validated routes | Same language as the client, so anchor and reference code is shared rather than written twice. | Separate Python API (two domain models) |
+| ORM / migrations | Drizzle | SQL-first, so it can express composite FKs, generated columns, GiST/GIN indexes, RLS. | Prisma (weak at Postgres-specific features used here) |
+| Database | PostgreSQL 16 + pgvector + pg_trgm + unaccent + btree_gist | One store to back up. Transactional consistency between text, annotations and indexes. Full-text and vector search are good enough for a personal library (§5). | SQLite (weaker concurrency and RLS; reasonable for a future offline mode); separate search engine on day one (another moving part) |
+| Jobs | Postgres-backed queue (`pg-boss` or `graphile-worker`) | No Redis. Jobs commit atomically with the data they produce. | BullMQ/Redis |
+| Ingestion | Python worker: PyMuPDF, OCRmyPDF + Tesseract 5 (`eng`, `grc`, `lat`, `heb`), `ebooklib`, `lxml` | The PDF/OCR/EPUB ecosystem is far stronger in Python. It talks to the API only through the database and object storage. | Node PDF libraries (weaker text geometry) |
+| Auth | Self-hosted library (e.g. Better Auth): passkeys + password + TOTP | Private data, no third-party identity store needed. Multi-user-ready schema from day one. | Hosted auth (fine too; one more processor of personal data) |
+| Offline store | SQLite compiled to WASM, persisted in the Origin Private File System | Same query model as the server, FTS5 for offline search, handles a few hundred MB comfortably. | IndexedDB + a JS search index (works, but two data models) |
+| Sync | Own change-log sync (§2.5) + Yjs for document bodies (Tiptap's Yjs extension) | One user, a few devices: a small explicit protocol is easier to reason about than a sync service to run on a $5 server. | PowerSync / ElectricSQL / Zero (good products; another service to host; reconsider if multi-user collaboration arrives) |
+| Hosting | One small VPS (≈ $5–7/month class: Hetzner, DigitalOcean, Vultr), Docker Compose: Caddy (automatic HTTPS) + API + Postgres + worker | Cheapest reliable option at this size. The library (all ANF/NPNF + several Bibles + embeddings) is a few GB, beyond most free database tiers. | Free managed tiers (too small; some pause when idle); managed Postgres (reliable but 3× the cost) |
+
+### 2.3 Repository layout (Phase 1)
+
+```
+apps/web            React SPA (reader, editor, library views)
+apps/api            Fastify server, routes per bounded context
+packages/core       domain logic shared by web + api:
+                      anchors (DOM ⇄ passage offsets, code points ⇄ UTF-16),
+                      reference parsing ("Jn 3:5", "Aug. Tract. 12.5"),
+                      citation formatting, ProseMirror schema
+packages/db         Drizzle schema + migrations (must match db/schema.sql)
+workers/ingest      Python ingestion / OCR worker
+importers/          one-off structured-text importers (OSIS/USFM, ThML, TEI)
+db/                 reference schema + validation scenarios
+docs/
+```
+
+### 2.4 Privacy, security, data ownership
+
+* Every user-data row carries `user_id`. The API sets `app.user_id` per
+  transaction, and **Postgres row-level security** enforces ownership as
+  defence in depth (scenario S12).
+* **Users and workspaces.** You are the only user for now, with the `owner`
+  role. Later you can invite others. There is no public sign-up: an
+  invitation is a single-use emailed link (only its hash is stored) that
+  expires. Each invited `member` gets a completely private workspace. Their
+  notes, writing, highlights, uploads and AI history are invisible to everyone
+  else, you included, through the app. The one thing users share is the
+  **read-only base library** of rights-cleared texts, so the KJV is stored
+  once rather than once per person. You can see the user list, set each
+  user's AI limit and upload quota, and disable an account. Members can't see
+  other users or raise their own limits (S17).
+* Library content is shared or private per work and edition (`owner_user_id`
+  null = shared). Uploads are always private to the uploader. The database
+  refuses to make anything shared unless its rights are cleared (S16).
+* AI calls send only the retrieved passages and the question, never the whole
+  library. The provider and model are recorded on every message.
+* **Export** (Phase 1, not an afterthought): a single archive containing
+  documents as Markdown + Pandoc footnotes and as ProseMirror JSON; notes;
+  highlights and bookmarks as W3C Web Annotation JSON-LD; citations and
+  bibliography as CSL-JSON; and a manifest of editions with content hashes.
+* **Backups:** nightly `pg_dump` + file sync to cheap off-site object
+  storage (Backblaze B2 or Cloudflare R2; cents per month at this size),
+  30 daily + 12 monthly copies kept, and a documented, tested restore drill.
+  Every device also holds a full copy of your notes and writing, so the server
+  is never the only copy of your own work.
+* **Reliability for little money:** a free uptime monitor pings the server.
+  Because the app is offline-first, an outage delays sync but never blocks
+  reading downloaded sources or writing.
+
+### 2.5 Offline design
+
+**Writing works offline, always.** Everything you author lives first in the
+device's local SQLite database and syncs when a connection is available:
+notes, documents, projects, citations, highlights, bookmarks, tags and
+reading positions. There is no "offline mode" switch. The app always reads and
+writes locally, and the network is only used to sync.
+
+**Reading works offline for any source you download.** Each edition has a
+*Download for offline* action (also per collection, e.g. "all of NPNF¹").
+The server builds a versioned package for the edition
+(`library.edition_package`: sections, passages, markup and page labels, with
+page images optional because they are large). Rough sizes: a Bible
+translation ≈ 1.5 MB compressed, a Fathers volume ≈ 1–3 MB, a scanned book
+with page images tens of MB. The library view shows what is on the device,
+how much space it uses, and a remove action. The app asks the browser for
+persistent storage so downloads are not evicted.
+
+**Sync protocol (single user, several devices).**
+
+1. Every id is a UUID generated on the device, so records created offline
+   never collide and a retried upload is harmless.
+2. **Pull:** the server keeps a per-user change log (`core.change_log`,
+   written by triggers). A device asks for "changes since revision N" and
+   receives the changed rows, plus tombstones for deletions (S14).
+3. **Push:** offline changes wait in an outbox and are sent through the same
+   API as online changes, so every server-side rule still applies.
+4. **Conflicts.** Simple records (highlights, bookmarks, positions) use
+   last-writer-wins per record, which is safe for one person on a few
+   devices. **Document bodies are Yjs CRDTs**: a sermon edited on the laptop
+   on a plane and on the phone in the evening merges paragraph by paragraph
+   instead of one version overwriting the other. The server stores the Yjs
+   state (`document.ydoc`) and derives the ProseMirror JSON and plain text
+   used for search, citation indexes and export. A revision snapshot is kept
+   before every merge from a device that was offline for a long time.
+5. **Highlights made offline on an outdated download.** If the server's copy
+   of a passage was corrected while you were offline, your highlight is
+   accepted, stored against the version you saw, and marked *needs review*.
+   The normal re-anchoring job then moves it onto the same words in the
+   corrected text, or asks you to confirm (S15). Work is never lost and
+   never silently attached to different words.
+
+**What needs a connection:** semantic search, the AI assistant, importing new
+sources, and OCR. Full-text search works offline over downloaded sources and
+your own notes (SQLite FTS5).
+
+**Platform caveat:** on iPhone and iPad, Safari may clear the storage of
+*websites* that haven't been opened for several weeks, but not of apps added
+to the Home Screen. The app will prompt iOS users to install it, and will warn
+about unsynced changes. If browser storage ever proves unreliable, the same
+code can be wrapped as a desktop or mobile app (Tauri or Capacitor) without
+changing the data model.
+
+---
+
+## 3. Data model
+
+### 3.1 Layers
+
+```
+library   Work ─< Edition ─< Section (tree) ─< Passage >─ Page
+              │        └─< SourceFile, IngestionRun     └─< PassageRevision
+              └─< WorkAuthor >─ Person        Edition ─< EditionContributor >─ Person
+
+study     Anchor (edition, start passage+offset, end passage+offset, exact/prefix/suffix)
+            ├── Highlight (1:1)      ├── Bookmark (n:1)     └── ReadingPosition (per edition)
+          Tag ─< Tagging (exclusive arc → edition | bookmark | highlight | document | project)
+
+writing   Project ─< ProjectItem (outline tree; exclusive arc → document | bookmark | highlight | edition)
+          Document (notes AND long-form) ─< DocumentRevision
+          Citation ──> Anchor;  DocumentCitation, DocumentLink  (derived from content)
+
+ai        LibraryChunk(passage range) ─< ChunkEmbedding(model)   DocumentChunk(block ids)
+          Conversation ─< Message ─< Evidence ──> Anchor | Document block
+```
+
+```mermaid
+erDiagram
+  WORK ||--o{ EDITION : "has"
+  EDITION ||--o{ SECTION : "structured as"
+  EDITION ||--o{ PASSAGE : "contains"
+  EDITION ||--o{ PAGE : "printed on"
+  EDITION ||--o{ SOURCE_FILE : "original files"
+  SECTION ||--o{ PASSAGE : "groups"
+  PASSAGE ||--o{ PASSAGE_REVISION : "text history"
+  PASSAGE ||--o{ ANCHOR : "start / end"
+  ANCHOR ||--o| HIGHLIGHT : ""
+  ANCHOR ||--o{ BOOKMARK : ""
+  ANCHOR ||--o{ CITATION : ""
+  ANCHOR ||--o{ AI_EVIDENCE : ""
+  CITATION ||--o{ DOCUMENT_CITATION : "used in"
+  DOCUMENT ||--o{ DOCUMENT_CITATION : ""
+  DOCUMENT ||--o{ DOCUMENT_REVISION : ""
+  PROJECT ||--o{ PROJECT_ITEM : "outline"
+  PROJECT_ITEM }o--o| DOCUMENT : ""
+  PROJECT_ITEM }o--o| BOOKMARK : ""
+  PASSAGE ||--o{ LIBRARY_CHUNK : "start / end"
+```
+
+### 3.2 How the brief's conceptual entities map to tables
+
+| Brief entity | Where it lives | Notes |
+|---|---|---|
+| User | `core.app_user` | |
+| LibraryCollection | `library.collection`, `collection_edition` | |
+| Source | `library.work` | The abstract work (Augustine, *Tractates on John*). |
+| SourceEdition | `library.edition` | A concrete text (NPNF¹ vol. 7, trans. Gibb, 1888). **Annotations attach here.** Holds bibliographic, licence and acquisition metadata. |
+| SourceFile | `library.source_file` | Content-addressed originals, page images, OCR output. |
+| SourceSection | `library.section` | Logical tree (book/chapter/tractate/heading). Optional. |
+| SourcePassage | `library.passage` | Atomic addressable text unit. |
+| SourceLocation | `study.anchor` | The single location primitive. |
+| — (physical) | `library.page` | Physical pages, kept separate from logical structure. |
+| ReadingProgress | `study.reading_position` | One row per user × edition. |
+| Bookmark, Highlight | `study.bookmark`, `study.highlight` | Separate objects. A passage can have both. |
+| Annotation | `highlight.comment` (short marginal note) **or** a `note` document that cites the anchor | Avoids a third overlapping "annotation" concept. |
+| Note | `writing.document` with `kind = 'note'` (+ `note_kind`: observation, question, argument, …) | Same editor, citations and links as long-form writing. A note can be promoted to a draft by changing `kind`. |
+| Tag | `study.tag`, `study.tagging` | |
+| WritingProject | `writing.project` | Sermon series, book, article series, study. |
+| WritingDocument | `writing.document` | |
+| DocumentSection | `writing.project_item` (outline tree) **+** headings inside a document | A book is a project whose outline items are chapter documents. Within a document, sections are headings with stable block ids. |
+| Citation | `writing.citation` | Persistent object. The document only holds `{citationId}`. |
+| CitationTarget | `citation.anchor_id → study.anchor` | One target per citation. Multi-target footnotes ("cf. A; B") are several citation nodes in one footnote. |
+| DocumentRevision | `writing.document_revision` | Snapshots (periodic, manual, before restore, before accepting AI text). |
+| SearchIndexRecord | Generated `tsvector` columns + `ai.*_chunk` tables | No separate table: indexes live beside the data and cannot drift from it. |
+
+### 3.3 Key modelling decisions
+
+1. **Work vs Edition.** "John 3:5" is a property of the work; "*born of water
+   and of the Spirit*" is a property of the KJV edition. Citations, highlights
+   and quotations always bind to an **edition**, so a different translation is
+   never silently substituted. Cross-edition questions ("everything I've
+   marked on John 3:5") go through **canonical references** (§6.1), not by
+   moving annotations.
+2. **Two independent hierarchies.** The *logical* hierarchy is sections and
+   passages. The *physical* hierarchy is pages and line boxes. A paragraph can
+   cross a page break (`passage.page_breaks`). A page holds many passages. A
+   PDF with no detectable structure has passages but no sections, and still
+   works.
+3. **Notes and long-form documents share one table.** The brief's notes need
+   everything documents need: rich text, citations, links, search, reuse
+   across projects. One table avoids two editors and two citation paths.
+4. **Projects reference, never copy.** `project_item` is an outline tree whose
+   leaves point to documents, bookmarks, highlights or editions. The same note
+   sits in many projects (S6).
+5. **Derived indexes are rebuilt from content.** The ProseMirror JSON is the
+   truth for what a document contains. `document_citation` and
+   `document_link` are rebuilt on save, so "where is this passage cited?" and
+   backlinks are always consistent with the text (S5). With offline sync, the
+   Yjs state (`document.ydoc`) is the truth and the ProseMirror JSON is
+   derived from it on the server after each sync.
+6. **Exclusive-arc foreign keys** (`num_nonnulls(...) = 1`) instead of
+   polymorphic `(type, id)` strings, so every reference keeps database-level
+   integrity.
+7. **Composite foreign keys `(edition_id, passage_id)`** make it impossible
+   for an anchor, reading position or chunk to pair an edition with another
+   edition's passage (S2).
+
+---
+
+## 4. Source ingestion and document storage
+
+### 4.1 Storage
+
+* **Originals are immutable and content-addressed** (`sha256/ab/cd/<hash>`).
+  Re-importing the same file is a no-op. A corrected scan is a new file.
+* Derived artefacts (page images, OCR hOCR/ALTO with word boxes and
+  confidences, extracted text) are stored as `source_file` rows with a role.
+  They can be regenerated but are kept, because annotations may depend on
+  them.
+* Passage text is stored **NFC-normalised** in Postgres. The original
+  formatting (italics, red letters, translator's notes, poetry indentation)
+  is stored as offset spans in `passage.markup`, so plain text stays the
+  single thing offsets count over.
+
+### 4.2 Pipeline (every source type)
+
+Each stage is a job. Stage results and quality metrics go to
+`library.ingestion_run`.
+
+1. **Register:** create Work and Edition, with mandatory licence status
+   (`public_domain | open_license | licensed | personal_copy | unknown`).
+   Upload the original.
+2. **Extract:** format-specific (table below).
+3. **Structure:** build the section tree from markup, TOC, bookmarks or
+   headings. Fall back to pages only.
+4. **Passage-ise:** split into passages (verse, paragraph or block). Assign
+   `seq`, a **stable `passage_key`**, page spans and line geometry.
+5. **Canonicalise:** assign `canon_ref` / `canon_range` (Bible ordinals,
+   work references).
+6. **Index:** the `tsvector` is generated automatically. Then enqueue chunking
+   and embedding.
+7. **Quality:** record OCR confidence per page and passage, count suspicious
+   tokens, and flag the edition `needs_review` above thresholds.
+8. **Reconcile** (re-ingest only): §4.4.
+
+| Format | Extraction | Passage unit | Location data |
+|---|---|---|---|
+| Structured Bible (OSIS, USFM/USX, Zefania) | Importer per format | verse (+ paragraph/poetry markers in markup) | `John.3.16`, versification scheme |
+| Structured patristic texts (CCEL ThML, TEI, First1KGreek TEI) | XML importer | paragraph / numbered section | work ref (`Aug.Tract.Io.12.5`), printed page milestones → `page_breaks` |
+| HTML / plain text | Readability-style cleanup → headings/paragraphs | paragraph | heading path + paragraph |
+| EPUB | Spine order → XHTML → same as HTML | paragraph | chapter / heading + paragraph (no CFI dependency) |
+| PDF with text layer | PyMuPDF blocks, lines and spans with bboxes; header/footer and hyphenation repair | text block / paragraph | page index + printed label + line boxes |
+| Scanned PDF / images | OCRmyPDF (Tesseract 5) → hOCR with word confidences. Optional Kraken for polytonic Greek. Optional cloud OCR only with explicit consent. | text block | as above + `ocr_confidence`, `text_status = ocr_unreviewed` |
+
+### 4.3 OCR is never trusted
+
+* The original page image is always one click away. The **verification view**
+  shows the passage text beside the cropped page region (from
+  `passage.geometry`).
+* The user can correct text. A correction writes `passage_revision` (the OCR
+  text is kept), bumps `text_version`, and sets `text_status =
+  user_corrected` (S4).
+* Low-confidence passages are visibly marked in the reader. A citation to OCR
+  text defaults to `needs_verification`.
+
+### 4.4 Re-ingestion without orphaning annotations
+
+When an edition is re-ingested (a better scan, a fixed importer):
+
+* Passages are matched by `passage_key`, then by text hash, then by fuzzy
+  alignment. Matched passages **keep their UUID**. Changed text goes through
+  `passage_revision`.
+* Anchors on changed passages appear in `study.anchor_drift`. The
+  re-anchoring job looks for `exact` (with `prefix`/`suffix`
+  disambiguation) in the new text:
+  * one unambiguous match → offsets updated, `status = reanchored` (the quoted
+    words are identical, so the citation stays honest);
+  * otherwise → `status = needs_review`. The anchor is never silently moved
+    onto different words.
+* A **different edition is never a re-ingest.** A new translation or printing
+  is a new `edition` row.
+
+### 4.5 Corpus and rights: public domain + correctly attributed open licences
+
+Decision: **no paid licences, no legal grey areas.** Texts are either in the
+public domain (judged under US law; publication before 1931 is the safe rule
+of thumb) or under an open licence whose conditions the app fulfils
+automatically.
+
+**Rules the database enforces** (S16), so they can't be forgotten:
+
+| Rule | Mechanism |
+|---|---|
+| Every text states why we may use it before it can be opened | `edition.rights_basis` required for `status = ready` |
+| Nothing enters the shared library (visible to all users) unless it is public domain or openly licensed **and** its rights were reviewed | check constraint `shared_requires_cleared_rights`. Personal copies can never be shared. |
+| Open-licence texts carry their exact credit line, licence name and licence link | check constraint `open_license_attributed` |
+| Texts whose licence or trademark forbids alteration can't be edited | `edition.text_locked`. Corrections are refused; only a re-import from the official source changes the text. |
+| The source's terms are kept as they were on the day we downloaded | `edition.terms_file_id` → a stored snapshot of the terms page |
+
+**How attribution is handled** (CC BY / CC BY-SA require credit to the
+creator, a copyright notice, the licence name and link, and a note of any
+changes, without implying endorsement):
+
+* The reader shows the credit line in the edition's info panel and in a
+  footer on every page of that text.
+* A citation of an open-licence text prints the short credit in the footnote.
+  Every export (Markdown, Word/PDF later) appends a **"Sources and licences"**
+  section with the full credit line, licence and link for every open-licence
+  text quoted.
+* If you alter a quotation (an ellipsis, a bracketed word, your own
+  revision), the citation is already flagged as modified (§6.5), and the
+  credit then reads "adapted" as the licence requires.
+* **CC BY-SA ("share-alike")**: quoting verbatim with credit is fine. If you
+  *adapt* BY-SA text (for example, your own revised translation built from
+  it), the adaptation must carry the same licence. The app warns when a
+  modified quotation comes from a BY-SA source.
+* The app never presents a licensor as endorsing your work.
+
+*This is a careful engineering reading of the licences, not legal advice.
+Before inviting other users, have a lawyer review this section together with
+§4.6.*
+
+**Specific sources** (verified December 2026):
+
+| Group | Texts | Rights notes |
+|---|---|---|
+| English Bibles | KJV, ASV (1901), WEB, Berean Standard Bible, Douay-Rheims (Challoner), Young's Literal, Brenton's English Septuagint (1851) | Public domain. KJV is under Crown letters patent in the UK only. **"World English Bible" is a trademark usable only for unaltered copies**, so WEB is `text_locked`. Import from eBible.org's official files. |
+| Greek NT | Robinson-Pierpont Byzantine (2005), Westcott-Hort (1881), Tischendorf 8th: public domain. **SBLGNT: CC BY 4.0** | SBLGNT credit line: "SBL Greek New Testament. Copyright © 2010 Society of Biblical Literature and Logos Bible Software." Confirm against sblgnt.com's licence page at import. |
+| Hebrew OT / Greek OT | Westminster Leningrad Codex; Swete's Septuagint | Public domain. *Rahlfs-Hanhart is copyrighted: excluded.* |
+| Greek Fathers (original) | **First1KGreek: CC BY-SA 4.0** (per its repository metadata; confirm the LICENSE file at import) | Share-alike: verbatim quotation with credit is fine; adaptations must be BY-SA. |
+| Church Fathers (English) | ANF (10 vols), NPNF¹ (14), NPNF² (14) (1885–1900 translations); Lake's *Apostolic Fathers* (1912–13) | The translations are public domain. **Where the digital text comes from matters** (see below). |
+| Fathers (Latin/Greek) | Migne PG/PL scans | Public domain scans. Need OCR (Phase 3). |
+
+**The Church Fathers source problem.** The convenient digital ANF/NPNF texts
+come from CCEL. CCEL states that its books are based on US public-domain
+editions but **claims copyright on its formatting**, and permits use "for
+personal, educational, or non-profit purposes", with republishing requiring
+permission. Using CCEL files in *your own* private library fits that
+permission. Serving them to other users is closer to republishing. The
+zero-risk plan:
+
+1. **Now (single user):** import CCEL's NPNF/ANF volumes as **your private
+   editions** (`owner_user_id` = you, `license_status = licensed`, terms
+   snapshot stored). The database keeps them out of the shared library, so
+   future users can never see them by accident.
+2. **In parallel:** write to CCEL asking permission to include their texts in
+   a small private, non-commercial, invitation-only library. If they agree,
+   the permission is recorded and the editions can be reviewed into the
+   shared library.
+3. **Fallback with no dependency on anyone:** OCR the original 1880s printed
+   volumes from public scans (Internet Archive) with the Phase 3 pipeline.
+   These become fully public-domain shared editions, and your highlights move
+   across only where you choose.
+
+Other sources follow the same check at import: Wikisource transcriptions of
+public-domain texts are fine; Project Gutenberg texts are public domain in the
+US but carry a "Project Gutenberg" trademark licence in their header, which
+must be kept intact or stripped together with the name.
+
+**Suggested first import (Phase 1):** KJV, WEB, BSB, Robinson-Pierpont,
+SBLGNT, Westminster Leningrad Codex, Brenton LXX, plus (as your private
+CCEL editions) Augustine's *Tractates on John* (NPNF¹ 7), Chrysostom's
+*Homilies on John* (NPNF¹ 14) and Cyril of Jerusalem's *Catechetical Lectures*
+(NPNF² 7).
+
+### 4.6 Personal uploads
+
+Every user can add documents to their own library: PDF (text or scanned),
+EPUB, HTML, plain text. Uploads go through the same pipeline as everything
+else (§4.2), so they get the same reader, highlights, citations and search.
+
+* **Always private** to the uploader. An upload can only reach the shared
+  library through your explicit rights review, and only if it is public
+  domain or openly licensed (enforced, S16).
+* **Rights are declared at upload**: public domain (with basis), open licence
+  (credit line + licence link required), or "my own copy for private study".
+  A text can't be opened until this is stated.
+* Excerpts of an uploaded book are sent to the AI provider only when its
+  owner asks a question that retrieves them. Each upload has an "exclude from
+  AI" switch.
+* **Storage quota** per user (default 2 GB, set by you) so one account can't
+  fill the server.
+* DRM-protected e-books can't be imported, and the app won't try to remove
+  DRM.
+* When other users exist, the terms they accept at invitation state that they
+  upload only what they have the right to keep a private copy of. There is a
+  way to remove content on request. (Part of the lawyer review above.)
+
+Phasing: born-digital uploads (text, HTML, EPUB, PDF with a text layer) in
+Phase 2. Scanned PDFs (OCR) in Phase 3.
+
+---
+
+## 5. Search
+
+### 5.1 Full-text (Phase 1)
+
+* A generated `tsvector` on `library.passage` (per-edition text-search config:
+  `english` for English, `library.simple_unaccent` for Greek, Latin and Hebrew
+  so `λογος` finds `λόγος` — S8), on `writing.document` (title weighted
+  above body), and an expression index over highlight text + comment.
+* `pg_trgm` for fuzzy matching of titles, names and misspellings
+  ("Nicodemvs" → Nicodemus, S8).
+* Search is scoped by facets: collection, work kind, author, edition, date
+  range, canonical range ("only John 3"), and the user's tags.
+* **Scale check:** a Bible translation is about 31k verses. All 38 ANF/NPNF
+  volumes are a few hundred thousand paragraphs. Postgres GIN handles that
+  comfortably on modest hardware. If ranking quality becomes the limit,
+  `pg_search` (BM25 inside Postgres) or an external Meilisearch/Typesense
+  index can be added behind the same search API without changing the data
+  model.
+
+### 5.2 Semantic search (Phase 4; schema ready now)
+
+* **Chunks follow passage boundaries.** An `ai.library_chunk` is a run of
+  consecutive passages (≈200–400 tokens, never splitting a passage unless one
+  passage alone is too long). It stores `start_passage_id` and
+  `end_passage_id`. So **every semantic hit maps back to exact passages, and
+  from there to an anchor and a citation** (S11).
+* **Embeddings are per model.** `ai.embedding_model` registers provider,
+  model and dimensions. Vectors are stored per (chunk, model), with one
+  partial HNSW index per model (`(embedding::vector(N)) … where model_id =
+  k`). Switching providers means re-embedding in the background while the old
+  index keeps serving.
+* **Embeddings at no cost:** a small open multilingual embedding model (e.g.
+  multilingual-e5-small, or a quantised BGE-M3), run by the ingestion worker.
+  Embedding the whole initial corpus is a one-off batch job. If it's too slow
+  on the VPS, run it once on your own computer and upload the vectors. Query
+  embeddings (one short string per search) run on the VPS CPU. A hosted
+  embedding API remains an option (a one-off cost of a few dollars for the
+  whole library). Choose by measured retrieval quality on a small labelled set
+  of questions.
+* **Hybrid retrieval:** run full-text and vector queries in parallel, fuse
+  with reciprocal-rank fusion, optionally re-rank, then diversify by edition
+  and author so one prolific source doesn't drown the rest. The user's own
+  notes (`ai.document_chunk`) are a separate, clearly labelled result set.
+
+---
+
+## 6. Passages, anchors, bookmarks, highlights and citations
+
+### 6.1 Three levels of identity
+
+| Level | Identity | Stable across | Example |
+|---|---|---|---|
+| **Canonical reference** | `canon_ref` text + `canon_range` int range | editions and translations of the same work | `John.3.5` → `[43003005, 43003006)` · `Aug.Tract.Io.12.5` |
+| **Passage** | UUID (+ `passage_key` unique per edition) | re-ingestion of the same edition | KJV `John.3.5` · NPNF `tr12.p5` · scan `pg0011.b01` |
+| **Anchor** | UUID → (edition, start passage, start offset, end passage, end offset) + `exact`/`prefix`/`suffix` | text corrections (via re-anchoring) | "born of water and of the Spirit" |
+
+* **Bible ordinals** encode `BBCCCVVV` as one integer
+  (`library.bible_ord`), so a verse range is an `int4range`, and "anything
+  touching John 3:5" is an indexed `&&` (overlap) query across all editions
+  (S2). Editions record their **versification** (KJV, LXX, Vulgate, MT). A
+  mapping table for Psalms and Malachi numbering differences is a Phase 1
+  task.
+* **Non-biblical works** use a work-specific reference scheme
+  (`work.ref_scheme`, e.g. CTS-style `Aug.Tract.Io.12.5`). This lets the
+  English NPNF paragraph and the Latin PL column of the same section be
+  aligned without pretending they are the same text.
+* **Pages are a locator, not an identity.** Printed page labels are stored
+  only when extracted (`page.page_label`, never guessed). Physical PDF page
+  indexes are stored separately. Citation text uses printed labels when
+  known, otherwise "PDF p. N" explicitly.
+
+### 6.2 Offsets
+
+* Offsets are **Unicode code points into NFC passage text**. Postgres counts
+  code points natively. The browser works in UTF-16 units, so `@app/core`
+  converts at the boundary. Without this, every astral character and every
+  decomposed Greek accent would shift highlights. The database rejects
+  non-NFC text (S9).
+* A multi-passage range joins passages with a single `\n` when resolving
+  `exact` (`study.resolve_text`). The client builds `exact` from the passage
+  model with the same rule, never from DOM `toString()`.
+* The database refuses an anchor whose `exact` does not equal the source text
+  at the given offsets (S1). An annotation cannot be created on words that are
+  not there.
+
+### 6.3 Anchor lifecycle
+
+1. **Create.** The selection in the reader is mapped to DOM range → (passage
+   element `data-passage-id`, UTF-16 offset) → code-point offset. The client
+   sends `{edition, start, end, exact, prefix(32), suffix(32)}`. A database
+   trigger validates it and stamps passage `text_version`s and the derived
+   `canon_range`.
+2. **Render.** The reader fetches anchors for the passages in view (indexed by
+   start and end passage) and paints them as `Highlight` ranges.
+3. **Drift.** If a covered passage's `text_version` changes, the anchor
+   appears in `study.anchor_drift`.
+4. **Re-anchor or review** (§4.4). Status is visible in the UI. A
+   `needs_review` highlight shows the original `exact` beside the current
+   text.
+
+Collapsed anchors (start = end) represent pure locations, such as "resume
+here" bookmarks.
+
+### 6.4 Reading progress, bookmarks, highlights
+
+* **Reading position:** one row per (user, edition): passage + offset, upserted
+  (debounced) as the reader scrolls. "Continue reading" lists editions by
+  `updated_at` (S13). Manual "resume here" points are `bookmark.kind =
+  'resume'`.
+* **Bookmark:** anchor + title + note + tags. It can be attached to any number
+  of projects via `project_item` without belonging to them (S6).
+* **Highlight:** anchor (1:1) + user-defined style (`highlight_style`:
+  colour + *meaning*, e.g. "Christology") + optional short comment. Longer
+  thoughts are notes that cite the same anchor. The reader's side panel shows
+  both together.
+* All three are searchable (highlight text + comment, bookmark title + note),
+  filterable by edition, author, tag and date, and navigable (anchor →
+  edition + passage → scroll + flash).
+
+### 6.5 Citations
+
+**Insert (reader → editor).**
+
+1. Select text, then choose *Insert quotation*, *Insert citation* or *Cite as
+   paraphrase*.
+2. The API creates an anchor + `writing.citation{kind, quoted_text snapshot}`
+   in one transaction.
+3. The editor inserts a block quote or inline quotation (for quotations) and a
+   `citation` inline node `{citationId}` that renders as a footnote marker.
+   Footnote numbering is computed at render time and never stored.
+
+**Navigate (editor → reader).** Clicking the footnote resolves citation →
+anchor → edition + passage. The **left pane** opens there, scrolls the range
+into view with surrounding context, and flashes it. The editor's cursor and
+scroll are untouched (pane state is independent; §6.8).
+
+**Format.** The footnote text is *generated* from edition metadata + anchor,
+never typed. Examples:
+- `John 3:5 (KJV).`
+- `Augustine, Tractates on the Gospel of John 12.5 (NPNF¹ 7:84–85), trans. John Gibb.`
+  The page range is derived from `page_breaks` (S3).
+
+Version 1 has one consistent house format. Later, CSL styles (citeproc-js)
+use `edition.csl`, which is stored from day one.
+
+**Integrity rules.**
+
+| Rule | Mechanism |
+|---|---|
+| Quotation vs paraphrase vs reference | `citation.kind`. Quotations require `quoted_text`. |
+| Never substitute another edition | Citation → anchor → one edition (composite FKs). Cross-translation comparison is a reader feature, never a citation rewrite. |
+| Verification status | `unverified` / `needs_verification` / `verified`. `verified` stores the hash of the anchored text at that moment. |
+| Detect stale verification | If the anchored text's hash ≠ `verified_against_hash`, the status reverts to `needs_verification` (S7). |
+| Detect edited quotations | On save, the quotation text in the document is compared with `quoted_text` and the source. Ellipses and bracketed insertions are allowed but flagged for review. |
+| OCR sources | Citation defaults to `needs_verification`. The verify action opens the page-image comparison. |
+| Never fabricate locators | Page labels come only from `page.page_label`, references only from `canon_ref`/sections. Missing data is shown as missing. |
+| Survives reorganisation | The document stores only `citationId`. Moving paragraphs, documents or projects never touches the citation (S5). |
+
+### 6.6 AI provider and cost
+
+Because the assistant only reads passages retrieved from *your* library, it
+doesn't need a model's general knowledge. A cheap or free model is a
+reasonable fit, and the server-side quotation check (step 3 below) catches
+weaker models when they misquote.
+
+**Groq free tier as the default.** Groq hosts open models (currently mainly
+gpt-oss and Qwen on the free plan) behind an OpenAI-compatible API, so the
+adapter is small. The limits are the catch. Recent reports give about 30
+requests a minute, 1,000 a day, **8,000 tokens a minute** and 200,000 tokens a
+day, and the free catalogue changes often. One report even announces a cut to
+100 requests a day from 14 December 2026, which I could not confirm.
+In practice:
+
+* one question can carry ≈ 6,000 tokens of retrieved passages (about 15–20
+  paragraphs or verses), which is enough for "what does Augustine say about
+  John 3:5";
+* roughly 25–30 questions a day;
+* not enough for "compare five Fathers on the new birth", which wants
+  15–30k tokens of passages.
+
+**Fallback for big questions: a cheap paid model, chosen per request.** The
+retrieval step knows how much evidence a question needs. When it won't fit the
+free tier, the request goes to a paid adapter (asking you first, or
+automatically under a monthly cap you set). Cost per question, assuming
+≈ 12k tokens of passages in and ≈ 1k tokens out:
+
+| Model | Cost per question | 100 questions/month |
+|---|---|---|
+| Groq free tier | $0 (within the limits above) | $0 |
+| Claude Haiku 5.5 | ≈ $0.002 | ≈ $0.20 |
+| Claude Sonnet 5.5 | ≈ $0.03 | ≈ $3 |
+| Claude Opus 5.5 | ≈ $0.07 | ≈ $7 |
+
+**Decision: Groq first until its limits are hit, then Claude Haiku 5.5
+within a monthly limit, metered per user.** Routing per question
+(`ai.route`, S17):
+
+1. Estimate the question's size (retrieved passages + expected answer).
+2. Use **Groq's free tier** if it is not currently rate-limited and the
+   question fits its per-minute token cap. Groq's API reports remaining quota
+   in its rate-limit headers and answers HTTP 429 when exhausted. Either sets
+   `ai.provider.blocked_until`, and the next question skips Groq until then.
+3. Otherwise use **Claude Haiku 5.5**, but only if this month's spend plus
+   this question's estimated cost stays within the user's limit
+   (`ai.budget.monthly_limit_usd`).
+4. Otherwise reply "monthly AI limit reached", with the date it resets. Free
+   tier questions keep working when Groq's minute or day resets.
+
+**Metering.** Every call is written to `ai.usage` (user, provider, model,
+tokens, cost). Each user sees their own month: questions asked, free vs paid,
+spend against limit. You set each user's limit (suggested default: $2/month,
+which at ≈ $0.002 per Haiku question is about 1,000 large questions). Members
+can read their limit but not change it (S17). A "think harder" option with a
+larger model can be added later as another provider row with its own price;
+it counts against the same limit.
+
+**Things to know:**
+* **Groq's free quota belongs to the deployment, not to each user.** With
+  several users, one heavy user can use up the free minute or day for
+  everyone, after which everyone falls through to Haiku within their own
+  limits. A per-user daily share of the free tier is a small addition if that
+  becomes a problem.
+* Check Groq's terms before inviting other users: free tiers are sometimes
+  limited to development or personal use. If so, the fix is configuration
+  (Groq's paid tier or Haiku only), not code.
+* Check Groq's console for your account's live limits and its data-use terms
+  before relying on it.
+
+### 6.7 AI grounding protocol (Phase 4)
+
+1. **Retrieve** with hybrid search (§5.2). Each candidate is a passage range
+   with a short-lived handle `[P17]` and its bibliographic label.
+2. **Generate.** Send the passages as separate content blocks and require
+   every claim to reference the handles. Open models (Groq) use a
+   structured-output schema (`{text, evidence:[{handle, quote?}]}`). With
+   Claude, the Messages API's built-in **citations** feature returns
+   `cited_text` with block-level locations, which map one-to-one to our
+   passages.
+3. **Verify server-side, for every provider.** Each handle must be one that
+   was actually retrieved. Each quotation must occur **verbatim** in the
+   resolved anchor text. Failures are marked `quote_verified = false` and
+   shown as *unsupported*, never quietly dropped (S10 catches a fabricated
+   quote).
+4. **Store** `ai.message` (provider, model, retrieval trace) + `ai.evidence`
+   rows → anchors, so every significant claim can be inspected.
+5. **Present** AI output in its own panel with distinct styling for source
+   quotation, paraphrase, synthesis and the user's own notes. Nothing enters a
+   document unless the user chooses *Insert*. Inserted text carries a
+   `provenance: ai` mark (with `messageId`) until the user edits or clears it.
+   A revision snapshot is taken before insertion.
+6. **Missing evidence.** If retrieval returns nothing relevant, the assistant
+   says so. The prompt forbids answering from general knowledge without
+   labelling it as such.
+
+### 6.8 Workspace state
+
+`left pane {edition, passage, offset}`, `right pane {document, selection,
+scroll}`, split ratio and pane collapse are persisted locally per device and
+synced. Opening a source from a citation changes only the left
+pane. On mobile the same state drives a two-tab layout (Reader ⇄ Editor) with
+a persistent "back to where I was" control.
+
+### 6.9 Validation results
+
+`db/validation/run.sh` loads the schema and runs these scenarios against real
+Postgres:
+
+| # | Scenario | Result |
+|---|---|---|
+| S1 | Highlight crossing a chapter boundary (John 2:25–3:2). Mismatched `exact` and reversed ranges rejected. | ✅ |
+| S2 | "Everything on John 3:5" across KJV + WEB via `canon_range`. Cross-edition pairing rejected (trigger + composite FK). | ✅ |
+| S3 | Patristic quotation crossing a printed page break → `NPNF1 7:84–85`, derived from data. | ✅ |
+| S4 | OCR correction: history kept, versions bumped, unchanged quote re-anchored (offset 47 → 53), changed quote flagged `needs_review`. | ✅ |
+| S5 | Citation survives moving the document to another project and moving its paragraph into another document. | ✅ |
+| S6 | One note and one bookmark listed in two projects without copies. Exclusive arc enforced. | ✅ |
+| S7 | Verified citation detected as stale after a source text change. | ✅ |
+| S8 | Full-text across editions, accent-insensitive Greek, highlight + comment search, fuzzy misspelling. | ✅ |
+| S9 | Greek code-point offsets. NFD text rejected. | ✅ |
+| S10 | AI evidence: genuine quote verified, fabricated quote caught. | ✅ |
+| S11 | Vector nearest-neighbour → chunk → exact passages (per-model partial HNSW index). | ✅ |
+| S12 | RLS: another user cannot see private highlights or a private scanned import, but can read the shared KJV. | ✅ |
+| S13 | Reading position upsert/resume. | ✅ |
+| S14 | Offline sync: a device pulls exactly the changes since its last revision (new note, edited bookmark, deleted project item). Other users' changes are invisible. | ✅ |
+| S15 | Highlight made offline against an outdated download: accepted, flagged *needs review*, then re-anchored onto the same words in the corrected text. An up-to-date anchor with wrong text is still rejected. | ✅ |
+| S16 | Rights rules: personal copies can't be shared; shared texts need reviewed rights; open licences need credit line + link; uploads need a stated basis; the WEB text can't be altered except by re-import from the official source. | ✅ |
+| S17 | AI routing: Groq free tier first; too big or rate-limited → Haiku; Haiku only within the user's monthly limit, otherwise "limit reached". Members can read but not raise their limit, and can't see other users or their usage. The owner can. | ✅ |
+
+Two issues the run itself caught and fixed: an anchor naming the wrong
+edition was rejected for the wrong reason (an explicit edition check was
+added to the trigger), and the citation formatter's work-reference
+derivation was wrong. That is the point of running the model rather than
+only describing it.
+
+---
+
+## 7. Phased plan
+
+### Phase 1: core library and split-screen reader
+
+| Milestone | Contents | Depends on |
+|---|---|---|
+| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, Drizzle schema matching `db/schema.sql` | — |
+| 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** | 1.0 |
+| 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton), ThML importer for the private CCEL NPNF volumes, rights metadata + terms snapshots, `bible_book` + versification data | 1.0 |
+| 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
+| 1.3 Anchors | `@app/core` anchor library (DOM ⇄ passage ⇄ code points) with exhaustive tests (overlaps, multi-passage, astral and combining characters) | 1.2 |
+| 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search (all working offline) | 1.3, 1.0b |
+| 1.5 Workspace + notes | Resizable split pane, Tiptap + Yjs editor with block ids, notes (+ note kinds), local autosave, revisions, mobile tab mode | 1.0b |
+| 1.5b Offline reading | Edition packages, "Download for offline" per edition/collection, storage manager, offline full-text search (FTS5), persistent-storage request, iOS install prompt | 1.2, 1.0b |
+| 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive with a "Sources and licences" section (generated on the device, so it also works offline) | 1.4, 1.5 |
+
+### Phase 2: citations and writing projects
+Citation insert (quotation, citation, paraphrase), footnote rendering and
+formatter, click-through navigation with context flash, verification workflow
+and stale detection, projects + outline tree (sermon series, book chapters),
+document statuses, backlinks ("cited in…", "linked from…"), document link
+nodes.
+Personal uploads v1: text, HTML, EPUB and PDF with a text layer, with rights
+declaration, private shelf and quota (§4.6).
+*Depends on 1.3–1.5.* **Completes MVP acceptance criteria 1–10.**
+
+### Phase 3: document ingestion
+Python worker, PDF text-layer extraction with geometry, pdf.js page view with
+overlay highlights, OCR pipeline + confidence surfacing, verification view +
+text correction, EPUB/HTML import, re-ingestion reconciliation +
+re-anchoring job, ingestion quality dashboard.
+*Depends on Phase 1 anchors.* PDF anchors reuse the same model, plus geometry.
+
+### Phase 4: AI research
+Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence
+panel, compare-authors-on-a-passage, summarise-section, project-aware
+suggestions, provider adapters (Groq free tier → Claude Haiku 5.5, per §6.6),
+per-user monthly limits and usage page, owner's limit settings.
+*Depends on Phases 1–2; best after 3 so scanned material is included.*
+
+### MVP acceptance criteria → where they are met
+
+| # | Criterion | Milestone |
+|---|---|---|
+| 1 | Open and navigate a source | 1.2 |
+| 2 | Writing document beside source | 1.5 |
+| 3 | Highlight a passage | 1.4 |
+| 4 | Bookmark + note | 1.4 |
+| 5 | Return to the same reading position | 1.4 |
+| 6 | Search highlights and bookmarks | 1.4 |
+| 7 | Insert quotation with linked citation | 2 |
+| 8 | Click citation → exact passage | 2 |
+| 9 | Notes independent of projects | 1.5 |
+| 10 | Sermon/article linked to sources and notes | 2 |
+
+---
+
+## 8. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| DOM ⇄ offset mapping bugs (UTF-16 vs code points, combining marks, markup spans) | Highlights land on wrong words | Single shared library, property-based tests, DB trigger rejects mismatched `exact` |
+| Source licensing (site-claimed formatting copyright, trademarks, attribution duties, user uploads) | Legal exposure; unusable data | Database-enforced rights rules (S16), terms snapshots, CCEL texts private until permission, automatic attribution, private-only uploads, lawyer review before inviting users |
+| Versification differences (Psalms LXX/MT, Malachi 4, Joel, deuterocanon) | Cross-edition queries miss or mis-match verses | `edition.versification` + a mapping table before adding non-KJV-versified editions |
+| OCR quality on polytonic Greek and 19th-century typefaces | Poor search, wrong quotations | Confidence surfacing, verification view, Kraken option, `needs_verification` default |
+| Re-ingestion orphaning annotations | Lost work | Key/hash/fuzzy passage matching, anchor drift view, `needs_review` instead of silent moves |
+| AI hallucinated quotations or sources | Undermines trust, the product's core promise | Retrieval-only handles, server-side verbatim checks, evidence storage, no auto-insertion |
+| Editor complexity (footnotes, citations, large manuscripts) | Slow Phase 2 | ProseMirror/Tiptap with a small custom schema. Documents are chapters, not whole books. |
+| Postgres full-text ranking quality | Mediocre search relevance | Facets + trigram now. BM25 (`pg_search`) or external index later behind the same API. |
+| Scope creep before the MVP | Never ships | Phases gated by the MVP criteria table |
+| Sync bugs (lost or duplicated offline edits) | Lost work, the worst failure for a writing tool | Client UUIDs + idempotent pushes, Yjs for text, revision snapshot before large merges, sync test suite with simulated offline devices |
+| Browser storage eviction (especially iOS Safari) | Downloaded sources or unsynced writing lost | Persistent-storage request, Home Screen install prompt, unsynced-changes warning, Tauri/Capacitor wrapper as an escape hatch |
+| Free AI tier changes or disappears | Assistant stops working or quality drops | Provider adapters + automatic fallback to a cheap paid model under a monthly cap |
+| Single VPS failure | Sync and AI unavailable | Offline-first app keeps working; off-site backups + tested restore onto a fresh VPS in under an hour |
+
+## 9. Decisions
+
+**Settled:**
+
+| Question | Decision | Effect on the design |
+|---|---|---|
+| Hosting | Cheap and reliable | One ≈ $5–7/month VPS + off-site backups (§2.2, §2.4) |
+| Texts | No paid licences; public domain + open licences, handled correctly with zero legal risk | Rights rules enforced by the database. CCEL texts kept private to you until permission or OCR replacement (§4.5) |
+| AI | Groq free tier first; Claude Haiku 5.5 when limits are hit, within a monthly limit; per-user metering later | `ai.route` + `ai.budget` + `ai.usage` (§6.6) |
+| Offline | Reading by download; writing offline always | Local-first PWA with sync (§2.5), built in Phase 1 |
+| Users | Just you now; later invitation-only, private, unconnected workspaces | Owner/member roles, invitations, RLS isolation; only the rights-cleared base library is shared (§2.4) |
+| Uploads | Users can add their own documents | Private shelf, rights declared at upload, quota (§4.6); Phase 2 (born-digital) and Phase 3 (scans) |
+
+**Still open:**
+
+1. **First import set:** confirm the suggested Phase 1 list in §4.5,
+   including CCEL's NPNF volumes as private editions while permission is
+   sought.
+2. **Devices:** which ones (Windows/Mac laptop, iPhone, iPad, Android)? iOS
+   affects how hard the app must push "Add to Home Screen".
+3. **Default AI limit** for you: $2/month suggested. Should paid calls happen
+   automatically within it, or ask each time? Both are supported
+   (`ai.budget.ask_before_paid`).
+4. **Shared base library for future users:** confirm that invited users may
+   *read* the same rights-cleared public-domain texts (stored once), with
+   everything they create kept private.
