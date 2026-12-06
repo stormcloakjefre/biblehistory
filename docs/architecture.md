@@ -881,6 +881,30 @@ only describing it.
   1.2. The Python worker is not needed yet: structured sources import in
   TypeScript, and OCR arrives in Phase 3.
 
+* **1.2** is in place:
+  * **Reference jump.** Type "Jn 3:5", "1 Cor 13" or "ii kings 2.11" in the
+    reader. Book names resolve by full name, code, common abbreviation or an
+    unambiguous prefix; an ambiguous one ("Ju") is refused rather than guessed.
+    A verse inside a bridge (3:17–18) lands on the bridge.
+  * **Numbering differences.** Whole-chapter shifts that are certain are
+    mapped, and the reader says so: Septuagint Psalms (51 → 50), Malachi 4 →
+    3:19–24 and Joel 2:28–3:21 → 3:1–4:21 in the Hebrew and Brenton. Verse
+    numbers inside Psalm titles (MT and LXX count the title as verse 1) are not
+    adjusted: the jump lands on the chapter.
+  * **Search**, in one edition or the whole library, ranked, with highlighted
+    snippets and per-edition counts. English uses stemming ("love" finds
+    "loved"). Greek and Hebrew ignore accents, breathings, vowel points and
+    final-sigma form (migration 0005), so "λογος" finds "λόγος". Snippets from
+    accented texts are shown without highlighting for now.
+  * **Navigation**: Bibles get book and chapter pickers, other works a
+    section list. Editions are grouped (Scripture, Church Fathers).
+
+  Not done, deliberately: virtualised passage lists. A section is one chapter
+  or tractate (at most a few hundred passages), which renders quickly on an
+  iPad; virtualisation can come with whole-book scrolling if that is wanted.
+  The texts keep their source spelling: Robinson-Pierpont as distributed by
+  eBible writes final sigma as σ, and it is not "corrected".
+
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |

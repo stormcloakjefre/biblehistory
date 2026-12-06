@@ -115,3 +115,36 @@ export const fetchPassages = (editionId: string, sectionId: string) =>
     'GET',
     `/api/library/editions/${editionId}/sections/${sectionId}/passages`,
   );
+
+export interface Located {
+  section_id: string;
+  passage_key: string | null;
+  label: string;
+  mapped_to: string | null;
+}
+
+export const locate = (editionId: string, ref: string) =>
+  request<Located>(
+    'GET',
+    `/api/library/editions/${editionId}/locate?ref=${encodeURIComponent(ref)}`,
+  );
+
+export interface SearchHit {
+  id: string;
+  edition_id: string;
+  section_id: string;
+  passage_key: string;
+  kind: string;
+  abbreviation: string | null;
+  edition_title: string;
+  section_label: string | null;
+  section_ref: string | null;
+  parent_label: string | null;
+  snippet: string;
+}
+
+export const searchLibrary = (q: string, editionId?: string) =>
+  request<{ hits: SearchHit[]; counts: Record<string, number> }>(
+    'GET',
+    `/api/library/search?q=${encodeURIComponent(q)}${editionId ? `&edition=${editionId}` : ''}`,
+  );

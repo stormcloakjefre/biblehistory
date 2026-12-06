@@ -139,3 +139,107 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     expect(res.pages).toEqual({ 0: '12', 1: '13' });
   });
 });
+
+describe.skipIf(!integrationEnabled)('reference jump and search (integration)', () => {
+  let h: Harness;
+  let storage: string;
+  let cookie: string;
+  let bible: string;
+  let greek: string;
+
+  const greekEntry: CatalogueEntry = {
+    ...bibleEntry,
+    key: 'test-greek',
+    work: { ...bibleEntry.work, title: 'The New Testament' },
+    edition: {
+      title: 'Test Greek',
+      abbreviation: 'TG',
+      language: 'grc',
+      ftsConfig: 'simple',
+      versification: 'KJV',
+    },
+  };
+  const psalms: CatalogueEntry = {
+    ...bibleEntry,
+    key: 'test-lxx',
+    work: { ...bibleEntry.work, title: 'The Septuagint' },
+    edition: {
+      title: 'Test LXX',
+      abbreviation: 'TL',
+      language: 'en',
+      ftsConfig: 'english',
+      versification: 'LXX',
+    },
+  };
+  const usfm = (name: string, content: string, bytes: string): Fetched => ({
+    original: { bytes: enc(bytes), filename: 'x.zip', mediaType: 'application/zip' },
+    terms: TERMS,
+    edition: parseUsfmEdition([{ name, content }]),
+  });
+
+  beforeAll(async () => {
+    h = await startHarness();
+    storage = await mkdtemp(join(tmpdir(), 'rlw-storage-'));
+    cookie = await h.signIn(OWNER);
+    bible = (
+      (await loadEdition(
+        h.admin,
+        bibleEntry,
+        usfm(
+          'JHN.usfm',
+          '\\id JHN\n\\c 3\n\\p\n\\v 16 For God so loved the world.\n\\v 17-18 For God sent not his Son.',
+          'a',
+        ),
+        storage,
+      )) as { editionId: string }
+    ).editionId;
+    greek = (
+      (await loadEdition(
+        h.admin,
+        greekEntry,
+        usfm('JHN.usfm', '\\id JHN\n\\c 1\n\\p\n\\v 1 Ἐν ἀρχῇ ἦν ὁ λόγος.', 'b'),
+        storage,
+      )) as { editionId: string }
+    ).editionId;
+    await loadEdition(
+      h.admin,
+      psalms,
+      usfm('PSA.usfm', '\\id PSA\n\\c 50\n\\p\n\\v 1 Have mercy upon me, O God.', 'c'),
+      storage,
+    );
+  });
+  afterAll(async () => {
+    await h?.close();
+    await rm(storage, { recursive: true, force: true });
+  });
+
+  const get = (url: string) => h.app.inject({ url, headers: { cookie } });
+
+  it('locates a reference, including a verse inside a bridge', async () => {
+    const res = (
+      await get(`/api/library/editions/${bible}/locate?ref=${encodeURIComponent('jn 3:18')}`)
+    ).json();
+    expect(res).toMatchObject({ passage_key: 'John.3.17-18', label: 'John 3:18', mapped_to: null });
+    expect((await get(`/api/library/editions/${bible}/locate?ref=grace`)).statusCode).toBe(400);
+    const missing = await get(`/api/library/editions/${bible}/locate?ref=Gen+1:1`);
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ error: 'not_in_edition', label: 'Genesis 1:1' });
+  });
+
+  it('follows Septuagint Psalm numbering', async () => {
+    const lxx = (await get('/api/library/editions'))
+      .json()
+      .editions.find((e: { abbreviation: string }) => e.abbreviation === 'TL');
+    const res = (await get(`/api/library/editions/${lxx.id}/locate?ref=Ps+51:1`)).json();
+    expect(res).toMatchObject({ mapped_to: 'Psalms 50', passage_key: null });
+  });
+
+  it('searches with English stemming, and Greek without accents', async () => {
+    const en = (await get(`/api/library/search?q=love&edition=${bible}`)).json();
+    expect(en.hits).toMatchObject([{ passage_key: 'John.3.16', abbreviation: 'TB' }]);
+    expect(en.hits[0].snippet).toContain('«loved»');
+    const gr = (await get(`/api/library/search?q=${encodeURIComponent('λογος')}`)).json();
+    expect(gr.hits.map((x: { edition_id: string }) => x.edition_id)).toEqual([greek]);
+    expect(gr.counts).toEqual({ [greek]: 1 });
+  });
+});

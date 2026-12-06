@@ -601,3 +601,128 @@ button.note-mark {
   padding: 0.1em 0.4em;
   margin: 0 0.25em;
 }
+
+/* ------------------------------------------------------------ reader: find and search */
+.reader-nav {
+  padding-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-bar:first-child {
+  border-bottom: 0;
+}
+
+.reader-find {
+  flex: 1 1 12rem;
+  display: flex;
+}
+
+.reader-find input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.reader-bar select.reader-chapter {
+  flex: 0 0 5rem;
+}
+
+.reader-notice {
+  margin: 0;
+  padding: 0.45rem 1rem;
+  font-size: 0.85rem;
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  border-bottom: 1px solid var(--line);
+}
+
+.passage.target {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.search-results {
+  font-family: var(--sans, system-ui);
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+
+.search-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  padding: 0.3rem 0.8rem;
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.hits {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.hit {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  padding: 0.6rem 0.2rem;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.hit:hover {
+  background: var(--bg, #f6f3ec);
+}
+
+.hit-where {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.hit-text {
+  font-family: var(--serif);
+}
+
+.hit-text mark {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: inherit;
+}
+
+.reader-find form {
+  flex: 1;
+  display: flex;
+}
+
+fieldset.segmented {
+  margin: 0;
+  padding: 0;
+}
