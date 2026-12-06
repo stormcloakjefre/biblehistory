@@ -45,7 +45,7 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     works: 'The Treasury of David; Lectures to My Students; The Soul Winner; sermons',
     rightsStatus: 'public_domain_candidate',
     rightsNote:
-      'Morning and Evening and All of Grace are in the library (CCEL). The Treasury of David on CCEL is page scans only. Public-domain original works; verify edition',
+      'In the shared library (Project Gutenberg): Treasury of David vols 1–2, Around the Wicket Gate, The Art of Illustration. Morning and Evening and All of Grace are in the owner library (CCEL). Other original works are public-domain candidates; verify edition',
     provider: 'Spurgeon Library',
     url: 'https://www.spurgeon.org/',
     priority: 'HIGH',
@@ -58,7 +58,8 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     themes: 'Evangelism, revival, prayer',
     works: 'Prevailing Prayer; The Way to God; sermons',
     rightsStatus: 'public_domain_candidate',
-    rightsNote: 'Public-domain candidates; verify edition',
+    rightsNote:
+      'In the shared library (Project Gutenberg): The Way to God, Secret Power, Sovereign Grace, The Overcoming Life, Weighed and Wanting, Pleasure & Profit in Bible Study, Prevailing Prayer, Men of the Bible',
     provider: 'Project Gutenberg',
     url: 'https://www.gutenberg.org/ebooks/search/?query=Moody',
     priority: 'HIGH',
@@ -72,7 +73,7 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     works: 'The Person and Work of the Holy Spirit; How to Pray',
     rightsStatus: 'public_domain_candidate',
     rightsNote:
-      'How to Pray and The Person and Work of the Holy Spirit are in the library (CCEL). Early editions may be public domain; verify title and edition',
+      'In the shared library (Project Gutenberg): The Person and Work of the Holy Spirit, How to Bring Men to Christ, The Fundamental Doctrines of the Christian Faith, How to Succeed in the Christian Life. How to Pray is in the owner library (CCEL). Later works: verify title and edition',
     provider: 'Project Gutenberg',
     url: 'https://www.gutenberg.org/',
     priority: 'HIGH',
@@ -86,7 +87,7 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     works: 'Humility; Abide in Christ; The Ministry of Intercession',
     rightsStatus: 'public_domain_candidate',
     rightsNote:
-      'With Christ in the School of Prayer, Absolute Surrender, The True Vine and Waiting on God are in the library (CCEL). Many original works are public-domain candidates',
+      "In the shared library (Project Gutenberg): Humility, Lord Teach Us To Pray, The Ministry of Intercession, Holy in Christ, The Master's Indwelling, Jesus Himself, Money. With Christ in the School of Prayer, Absolute Surrender, The True Vine and Waiting on God are in the owner library (CCEL)",
     provider: 'Project Gutenberg',
     url: 'https://www.gutenberg.org/',
     priority: 'HIGH',
@@ -99,7 +100,8 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     themes: 'Prayer, faith, providence, missions',
     works: 'Answers to Prayer; autobiography',
     rightsStatus: 'public_domain_candidate',
-    rightsNote: 'Public-domain historical works; verify edition',
+    rightsNote:
+      "In the shared library (Project Gutenberg): A Narrative of Some of the Lord's Dealings with George Müller, Parts 1–4",
     provider: 'Project Gutenberg',
     url: 'https://www.gutenberg.org/ebooks/search/?query=Müller',
     priority: 'HIGH',
@@ -112,7 +114,8 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     themes: 'Missions, prayer, dependence on God',
     works: 'A Retrospect; collected letters',
     rightsStatus: 'public_domain_candidate',
-    rightsNote: 'Some original works are candidates; later biographies may be copyrighted',
+    rightsNote:
+      'In the shared library (Project Gutenberg): A Retrospect, A Ribband of Blue, Union and Communion, Separation and Service, Unfailing Springs. Later biographies may be copyrighted',
     provider: 'Project Gutenberg',
     url: 'https://www.gutenberg.org/ebooks/search/?query=Hudson+Taylor',
     priority: 'MEDIUM',
@@ -126,7 +129,7 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     works: 'Elijah and the Secret of His Power; The Shepherd Psalm',
     rightsStatus: 'public_domain_candidate',
     rightsNote:
-      'The Secret of Guidance is in the library (CCEL). Many early works identified as public domain by Theology on the Web',
+      'In the shared library (Project Gutenberg): Love to the Uttermost, John the Baptist. The Secret of Guidance is in the owner library (CCEL). Many early works identified as public domain by Theology on the Web',
     provider: 'Theology on the Web',
     url: 'https://gospelstudies.org.uk/theologicalstudies/theo_meyer-f-b.php',
     priority: 'HIGH',
@@ -139,7 +142,8 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     themes: 'Missions, healing, deeper Christian life',
     works: 'The Fourfold Gospel; The Gospel of Healing',
     rightsStatus: 'unverified',
-    rightsNote: 'Check each title and edition',
+    rightsNote:
+      'Days of Heaven upon Earth is in the shared library (Project Gutenberg). Check other titles and editions',
     provider: 'Christian and Missionary Alliance',
     url: 'https://www.cmalliance.org/',
     priority: 'HIGH',

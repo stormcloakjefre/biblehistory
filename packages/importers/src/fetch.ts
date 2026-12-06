@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import type { CatalogueEntry } from './catalogue.ts';
+import { parseGutenbergHtml } from './gutenberg.ts';
 import type { ImportedEdition } from './model.ts';
 import { parseThml } from './thml.ts';
 import { parseUsfmEdition } from './usfm.ts';
@@ -17,9 +18,13 @@ const USER_AGENT = 'research-library-importer/1.0';
 
 async function get(url: string, from?: string): Promise<Uint8Array> {
   if (from) return new Uint8Array(await readFile(join(from, basename(new URL(url).pathname))));
-  const res = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return new Uint8Array(await res.arrayBuffer());
+  // Some hosts (Gutenberg in particular) answer 5xx now and then: retry those.
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(url, { headers: { 'user-agent': USER_AGENT } });
+    if (res.ok) return new Uint8Array(await res.arrayBuffer());
+    if (res.status < 500 || attempt === 4) throw new Error(`${url}: HTTP ${res.status}`);
+    await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt));
+  }
 }
 
 /** `from`: a folder already holding the downloaded files (same file names as the URLs). */
@@ -40,15 +45,17 @@ export async function fetchEntry(entry: CatalogueEntry, from?: string): Promise<
       edition: parseUsfmEdition(usfm),
     };
   }
-  if (!('url' in entry.terms)) throw new Error(`${entry.key}: ThML sources need a terms URL`);
+  if (!('url' in entry.terms))
+    throw new Error(`${entry.key}: ${entry.format} sources need a terms URL`);
   const terms = await get(entry.terms.url, from);
+  const html = entry.format === 'gutenberg-html';
   return {
-    original: { bytes, filename, mediaType: 'application/xml' },
+    original: { bytes, filename, mediaType: html ? 'text/html' : 'application/xml' },
     terms: {
       bytes: terms,
       filename: basename(new URL(entry.terms.url).pathname),
       mediaType: 'text/html',
     },
-    edition: parseThml(strFromU8(bytes)),
+    edition: html ? parseGutenbergHtml(strFromU8(bytes)) : parseThml(strFromU8(bytes)),
   };
 }
