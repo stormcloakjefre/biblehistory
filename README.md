@@ -5,8 +5,9 @@ biblical studies, theology and the early Church. Source texts on the left,
 your notes and writing on the right, with persistent citations linking them,
 and an AI research assistant that only speaks from your library.
 
-**Status: Phase 1, milestone 1.0 (scaffolding).** Sign-in and the split-pane
-shell work; the reader, writing and import features come next.
+**Status: Phase 1, milestone 1.0b (offline-first writing).** Notes and
+sermons are written on the device and sync between devices, including edits
+made offline on two devices at once. The reader and text imports come next.
 
 - [Architecture & technical plan](docs/architecture.md)
 - [Operations: deploy, back up, restore](docs/operations.md)
@@ -75,6 +76,15 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 `pnpm test` includes API integration tests that create and drop their own
 database, using `TEST_DATABASE_ADMIN_URL` and `TEST_APP_PASSWORD` from `.env`.
 They are skipped if those are not set.
+
+### Browser test (two devices, offline)
+
+With the API running and the web app built and served (`pnpm build`, then
+`pnpm --filter @rlw/web preview --port 5173`), and an owner account:
+
+```bash
+E2E_EMAIL=you@example.org E2E_PASSWORD='your password' pnpm --filter @rlw/web e2e
+```
 
 ### Changing the schema
 

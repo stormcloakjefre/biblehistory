@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
-import type { User } from './api.ts';
+import { DeviceCheck } from './DeviceCheck.tsx';
+import { SyncBadge } from './SyncBadge.tsx';
+import { useSession } from './session.ts';
+import { WritingPane } from './writing/WritingPane.tsx';
 
 /** Side by side on a laptop or a landscape iPad; stacked on a narrow screen. */
 function useWide() {
@@ -15,8 +18,10 @@ function useWide() {
   return wide;
 }
 
-export function Workspace({ user, onSignOut }: { user: User; onSignOut: () => void }) {
+export function Workspace({ onSignOut }: { onSignOut: () => void }) {
+  const { user } = useSession();
   const wide = useWide();
+  const [checking, setChecking] = useState(false);
   const layout = useDefaultLayout({
     id: wide ? 'workspace-wide' : 'workspace-narrow',
     storage: localStorage,
@@ -28,7 +33,11 @@ export function Workspace({ user, onSignOut }: { user: User; onSignOut: () => vo
       <header className="topbar">
         <span className="brand">Research Library</span>
         <span className="spacer" />
-        <span className="muted">{user.display_name}</span>
+        <SyncBadge />
+        <button type="button" className="quiet" onClick={() => setChecking(true)}>
+          This device
+        </button>
+        <span className="muted user-name">{user.display_name}</span>
         <button type="button" className="quiet" onClick={onSignOut}>
           Sign out
         </button>
@@ -51,15 +60,10 @@ export function Workspace({ user, onSignOut }: { user: User; onSignOut: () => vo
         </Panel>
         <Separator className="separator" />
         <Panel id="writing" minSize="20" defaultSize="45">
-          <section className="pane" aria-label="Notes and writing">
-            <h2>Writing</h2>
-            <p className="muted">
-              Notes, sermons and articles open here, with citations that lead back to the exact
-              passage.
-            </p>
-          </section>
+          <WritingPane />
         </Panel>
       </Group>
+      {checking && <DeviceCheck onClose={() => setChecking(false)} />}
     </div>
   );
 }

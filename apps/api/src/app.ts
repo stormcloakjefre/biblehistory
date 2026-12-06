@@ -13,6 +13,7 @@ import {
   verifyPassword,
 } from './auth.ts';
 import type { Config } from './config.ts';
+import { registerSync } from './sync.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -159,6 +160,8 @@ export async function buildApp({ db, config, logger = true }: AppOptions) {
         .execute(),
     ),
   }));
+
+  registerSync(app, db, requireUser);
 
   return app;
 }

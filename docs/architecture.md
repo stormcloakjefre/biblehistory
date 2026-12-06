@@ -836,11 +836,27 @@ only describing it.
 
 ### Phase 1: core library and split-screen reader
 
-**Progress.** 1.0 is in place except for two parts: the Python ingestion
-worker (it arrives with the first import, 1.1) and a first deployment to a real
-VPS ([operations guide](operations.md)). Done: the monorepo, CI, SQL migrations
-with generated types, owner sign-in with row-level security tested end to end,
-the split-pane web shell, the Compose stack, and backup/restore scripts.
+**Progress.**
+
+* **1.0** is in place except for two parts: the Python ingestion worker (it
+  arrives with the first import, 1.1) and a first deployment to a real VPS
+  ([operations guide](operations.md)).
+* **1.0b** is in place for notes and documents:
+  * an installable app that opens offline (service worker and manifest);
+  * SQLite in the device's private file storage (OPFS, through the "SAH pool"
+    VFS, so the server needs no cross-origin isolation headers);
+  * an outbox with last-writer-wins on metadata;
+  * Yjs bodies merged on the server, with a `before_merge` snapshot whenever
+    a device edited without the latest text;
+  * a "This device" check covering Home Screen install, persistent storage,
+    offline readiness and screen wake lock.
+
+  The pull uses transaction-id windows (migration 0003) rather than
+  "rev > N", which can miss a late-committing change. A browser test in CI
+  runs a laptop and an iPad, merging offline edits on both. Other record
+  types (highlights, bookmarks, projects) join the same pull/push path when
+  their features land. One known limit: the local database can be open in one
+  tab at a time. A second tab says so rather than risk diverging copies.
 
 | Milestone | Contents | Depends on |
 |---|---|---|

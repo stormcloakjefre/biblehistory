@@ -7,17 +7,28 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "e2e": "node e2e/offline-sync.mjs"
   },
   "dependencies": {
+    "@rlw/core": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
+    "@tiptap/extension-collaboration": "^3.35.1",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-resizable-panels": "^4.27.1"
+    "react-resizable-panels": "^4.27.1",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "vite": "^8.4.1"
+    "playwright": "1.63.0",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

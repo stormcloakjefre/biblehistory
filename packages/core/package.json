@@ -9,5 +9,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "yjs": "^13.6.33"
   }
 }
