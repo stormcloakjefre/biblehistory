@@ -7,6 +7,7 @@
  *   GET /api/library/editions/:id/sections/:sectionId/passages
  *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
  *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
+ *   GET /api/library/elsewhere                            sources the library links to but does not hold
  */
 import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
 import { type Db, sql, withUser } from '@rlw/db';
@@ -191,4 +192,16 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
       return { hits: hits.slice(0, q.limit), counts };
     });
   });
+
+  app.get('/api/library/elsewhere', { preHandler: requireUser }, async (req) =>
+    withUser(db, uid(req), async (tx) => ({
+      resources: (
+        await sql<Record<string, unknown>>`
+          select id, collection, author, tradition, themes, works, rights_status, rights_note,
+                 provider, url, priority
+            from library.external_resource
+           order by collection, priority, author`.execute(tx)
+      ).rows,
+    })),
+  );
 }
