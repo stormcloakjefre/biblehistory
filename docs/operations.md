@@ -173,8 +173,8 @@ sources:
 docker compose -f deploy/compose.yaml run --rm importer
 ```
 
-Import all of them (a few minutes; create your owner account first, because
-the CCEL volumes are kept private to it):
+Import all of them (a quarter of an hour or so; create your owner account
+first, because the CCEL volumes are kept private to it):
 
 ```bash
 docker compose -f deploy/compose.yaml run --rm importer all
@@ -196,11 +196,15 @@ text alone. Re-importing changed text needs the re-anchoring step (architecture
 | `hbo-mt` | Hebrew Old Testament, Masoretic Text (eBible) | Public domain |
 | `npnf1-07`, `npnf1-14`, `npnf2-07` | Nicene and Post-Nicene Fathers (CCEL) | CCEL terms (personal, educational, non-profit); private to the owner |
 | `henry-mhc1` … `henry-mhc6`, `wesley-notes`, `wesley-sermons`, `spurgeon-morneve`, `spurgeon-grace`, `bunyan-pilgrim`, `bunyan-grace`, `edwards-affections`, `owen-mort`, `owen-pneum`, `ryle-holiness`, `ryle-matthew`, `torrey-pray`, `torrey-work-holy-spirit`, `murray-prayer`, `murray-surrender`, `murray-true-vine`, `murray-waiting`, `meyer-guidance` | Protestant and devotional classics (CCEL), all first published before 1931 | Public domain text, CCEL terms for the files; private to the owner |
+| `pg-…` (46 books: `pg-bunyan-pilgrim`, `pg-moody-way-to-god`, `pg-muller-narrative-1` … `-4`, `pg-taylor-retrospect`, `pg-murray-humility`, `pg-spurgeon-treasury-1`, `-2`, …; `importer` with no arguments lists them all) | Protestant and devotional classics from Project Gutenberg | Public domain: published before 1931 and every credited author or editor died before 1956. Shared with every account; the Project Gutenberg licence is kept as the terms snapshot |
 
 `all` also refreshes the list of **sources elsewhere**: authors and works the
 library links to but does not hold (in copyright, or not yet verified). Refresh
 just that list with `importer links`. Nothing but metadata and a link is
 stored for them.
+
+Project Gutenberg sometimes answers with a server error (504); the importer
+retries a few times, and running the command again picks up anything left.
 
 During local development the same command is:
 

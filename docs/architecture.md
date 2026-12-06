@@ -924,9 +924,21 @@ only describing it.
   Ryle, Torrey, Murray, Meyer), private to the owner like the NPNF volumes.
   Works that are in copyright or not yet verified are listed under "Sources
   elsewhere" (migration 0006) with a link to a legitimate source and no
-  text. Project Gutenberg, the source for the next public-domain candidates
-  (Moody, Müller, Hudson Taylor, Tozer's *The Pursuit of God*), needs its own
-  importer.
+  text.
+
+  A Project Gutenberg importer followed (`packages/importers/src/gutenberg.ts`,
+  reading the "-images.html" edition). It leaves out Gutenberg's header and
+  licence footer, makes chapters from the repeated heading level, keeps
+  printed page numbers, and turns footnotes into notes. 46 books by Bunyan,
+  Edwards, Moody, Müller, Hudson Taylor, Murray, Meyer, Simpson, Torrey,
+  Ryle and Spurgeon (including Spurgeon's *Treasury of David*, volumes 1–2)
+  are **shared** with every account, not private to the owner. The rule for
+  shared books is stricter than "public domain in the US": first published
+  before 1931, *and* every credited author, editor and illustrator died before
+  1956, so the text is also free in life-plus-70 countries. Books with an
+  editor whose dates are unknown are left out. Tozer (d. 1963) and Bosworth
+  (d. 1958) fail that rule and stay links. Personal copies of anything else
+  are a separate, owner-private upload feature.
 
 | Milestone | Contents | Depends on |
 |---|---|---|

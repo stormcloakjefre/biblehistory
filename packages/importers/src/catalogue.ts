@@ -8,7 +8,7 @@
  */
 export interface CatalogueEntry {
   key: string;
-  format: 'usfm-zip' | 'thml';
+  format: 'usfm-zip' | 'thml' | 'gutenberg-html';
   sourceUrl: string;
   /** A file inside the zip that holds the terms, or a separate page to snapshot. */
   terms: { inZip: string } | { url: string };
@@ -466,5 +466,342 @@ export const WAVE_TWO: CatalogueEntry[] = [
   }),
 ];
 CATALOGUE.push(...WAVE_TWO);
+
+/**
+ * Project Gutenberg books, shared with every account. The rule for this
+ * wave: first published before 1931 (public domain in the US) and every
+ * credited author and editor died before 1956 (public domain in
+ * life-plus-70 countries too). Books whose editor's dates are unknown are
+ * left out. The Project Gutenberg trademark licence travels with each
+ * edition as its terms snapshot.
+ */
+const PG_LICENCE = 'https://www.gutenberg.org/policy/license.html';
+const pg = (
+  id: number,
+  key: string,
+  w: {
+    title: string;
+    kind: 'commentary' | 'theology';
+    date: string;
+    author: string;
+    died: number;
+    abbr: string;
+    editor?: string;
+  },
+): CatalogueEntry => ({
+  key: `pg-${key}`,
+  format: 'gutenberg-html',
+  sourceUrl: `https://www.gutenberg.org/cache/epub/${id}/pg${id}-images.html`,
+  terms: { url: PG_LICENCE },
+  work: { title: w.title, kind: w.kind, originalLanguage: 'en', dateDisplay: w.date },
+  edition: {
+    title: `${w.author}: ${w.title}`,
+    abbreviation: w.abbr,
+    language: 'en',
+    ftsConfig: 'english',
+    publisher: 'Project Gutenberg',
+    editionStatement: `Project Gutenberg eBook #${id}`,
+  },
+  rights: {
+    status: 'public_domain',
+    licenseName: 'Public domain (Project Gutenberg)',
+    licenseUrl: PG_LICENCE,
+    basis: `First published ${w.date}; ${w.author} died ${w.died}${w.editor ? `; ${w.editor}` : ''}. Public domain in the US and in life-plus-70 countries.`,
+    attribution: `Text from Project Gutenberg eBook #${id} (www.gutenberg.org/ebooks/${id}).`,
+  },
+});
+
+const BUNYAN = { author: 'John Bunyan', died: 1688, kind: 'theology' as const };
+const EDWARDS = { author: 'Jonathan Edwards', died: 1758, kind: 'theology' as const };
+const MOODY = { author: 'D. L. Moody', died: 1899, kind: 'theology' as const };
+const MULLER = { author: 'George Müller', died: 1898, kind: 'theology' as const };
+const TAYLOR = { author: 'J. Hudson Taylor', died: 1905, kind: 'theology' as const };
+const MURRAY = { author: 'Andrew Murray', died: 1917, kind: 'theology' as const };
+const MEYER = { author: 'F. B. Meyer', died: 1929, kind: 'commentary' as const };
+const TORREY = { author: 'R. A. Torrey', died: 1928, kind: 'theology' as const };
+const RYLE = { author: 'J. C. Ryle', died: 1900, kind: 'theology' as const };
+const SPURGEON = { author: 'C. H. Spurgeon', died: 1892, kind: 'theology' as const };
+
+export const WAVE_THREE: CatalogueEntry[] = [
+  pg(131, 'bunyan-pilgrim', {
+    ...BUNYAN,
+    title: "The Pilgrim's Progress",
+    date: '1678',
+    abbr: "Pilgrim's Progress",
+  }),
+  pg(654, 'bunyan-grace', {
+    ...BUNYAN,
+    title: 'Grace Abounding to the Chief of Sinners',
+    date: '1666',
+    abbr: 'Grace Abounding',
+    editor: 'illustrator Harold Copping died 1932',
+  }),
+  pg(395, 'bunyan-holy-war', { ...BUNYAN, title: 'The Holy War', date: '1682', abbr: 'Holy War' }),
+  pg(1986, 'bunyan-badman', {
+    ...BUNYAN,
+    title: 'The Life and Death of Mr. Badman',
+    date: '1680',
+    abbr: 'Mr. Badman',
+  }),
+  pg(3270, 'bunyan-jerusalem-sinner', {
+    ...BUNYAN,
+    title: 'The Jerusalem Sinner Saved',
+    date: '1688',
+    abbr: 'Jerusalem Sinner',
+  }),
+  pg(13750, 'bunyan-heavenly-footman', {
+    ...BUNYAN,
+    title: 'The Heavenly Footman',
+    date: '1698',
+    abbr: 'Heavenly Footman',
+  }),
+  pg(34632, 'edwards-sermons', {
+    ...EDWARDS,
+    title: 'Selected Sermons',
+    date: '1904 (sermons 1731–1758)',
+    abbr: 'Edwards Sermons',
+    editor: 'editor H. N. Gardiner died 1927',
+  }),
+  pg(65066, 'edwards-brainerd', {
+    ...EDWARDS,
+    title: 'The Life of David Brainerd',
+    date: '1749',
+    abbr: 'Life of Brainerd',
+    editor: 'diarist David Brainerd died 1747',
+  }),
+  pg(30449, 'moody-way-to-god', {
+    ...MOODY,
+    title: 'The Way to God and How to Find It',
+    date: '1884',
+    abbr: 'Way to God',
+  }),
+  pg(33341, 'moody-secret-power', {
+    ...MOODY,
+    title: 'Secret Power',
+    date: '1881',
+    abbr: 'Secret Power',
+  }),
+  pg(30657, 'moody-sovereign-grace', {
+    ...MOODY,
+    title: 'Sovereign Grace',
+    date: '1891',
+    abbr: 'Sovereign Grace',
+  }),
+  pg(33015, 'moody-overcoming-life', {
+    ...MOODY,
+    title: 'The Overcoming Life, and Other Sermons',
+    date: '1896',
+    abbr: 'Overcoming Life',
+  }),
+  pg(33340, 'moody-weighed', {
+    ...MOODY,
+    title: 'Weighed and Wanting: Addresses on the Ten Commandments',
+    date: '1898',
+    abbr: 'Weighed and Wanting',
+  }),
+  pg(36655, 'moody-bible-study', {
+    ...MOODY,
+    title: 'Pleasure & Profit in Bible Study',
+    date: '1895',
+    abbr: 'Pleasure & Profit',
+  }),
+  pg(61883, 'moody-prevailing-prayer', {
+    ...MOODY,
+    title: 'Prevailing Prayer: What Hinders It?',
+    date: '1884',
+    abbr: 'Prevailing Prayer',
+  }),
+  pg(30740, 'moody-men-of-bible', {
+    ...MOODY,
+    title: 'Men of the Bible',
+    date: '1898',
+    abbr: 'Men of the Bible',
+  }),
+  pg(20379, 'muller-narrative-1', {
+    ...MULLER,
+    title: "A Narrative of Some of the Lord's Dealings with George Müller, Part 1",
+    date: '1837',
+    abbr: 'Müller Narrative 1',
+  }),
+  pg(22034, 'muller-narrative-2', {
+    ...MULLER,
+    title: "A Narrative of Some of the Lord's Dealings with George Müller, Part 2",
+    date: '1841',
+    abbr: 'Müller Narrative 2',
+  }),
+  pg(22148, 'muller-narrative-3', {
+    ...MULLER,
+    title: "A Narrative of Some of the Lord's Dealings with George Müller, Part 3",
+    date: '1845–1856',
+    abbr: 'Müller Narrative 3',
+  }),
+  pg(20245, 'muller-narrative-4', {
+    ...MULLER,
+    title: "A Narrative of Some of the Lord's Dealings with George Müller, Part 4",
+    date: '1856–1874',
+    abbr: 'Müller Narrative 4',
+  }),
+  pg(26744, 'taylor-retrospect', {
+    ...TAYLOR,
+    title: 'A Retrospect',
+    date: '1894',
+    abbr: 'Retrospect',
+  }),
+  pg(23438, 'taylor-ribband', {
+    ...TAYLOR,
+    title: 'A Ribband of Blue, and Other Bible Studies',
+    date: '1897',
+    abbr: 'Ribband of Blue',
+  }),
+  pg(26172, 'taylor-union', {
+    ...TAYLOR,
+    title: 'Union and Communion: Thoughts on the Song of Solomon',
+    date: '1893',
+    abbr: 'Union and Communion',
+  }),
+  pg(26384, 'taylor-separation', {
+    ...TAYLOR,
+    title: 'Separation and Service: Thoughts on Numbers VI, VII',
+    date: '1898',
+    abbr: 'Separation and Service',
+  }),
+  pg(57109, 'taylor-springs', {
+    ...TAYLOR,
+    title: 'Unfailing Springs',
+    date: '1902',
+    abbr: 'Unfailing Springs',
+  }),
+  pg(57121, 'murray-humility', {
+    ...MURRAY,
+    title: 'Humility: The Beauty of Holiness',
+    date: '1895',
+    abbr: 'Humility',
+  }),
+  pg(26709, 'murray-teach-pray', {
+    ...MURRAY,
+    title: 'Lord, Teach Us To Pray',
+    date: '1896',
+    abbr: 'Teach Us To Pray',
+  }),
+  pg(29296, 'murray-intercession', {
+    ...MURRAY,
+    title: 'The Ministry of Intercession',
+    date: '1897',
+    abbr: 'Ministry of Intercession',
+  }),
+  pg(26990, 'murray-holy', {
+    ...MURRAY,
+    title: 'Holy in Christ',
+    date: '1887',
+    abbr: 'Holy in Christ',
+  }),
+  pg(12854, 'murray-indwelling', {
+    ...MURRAY,
+    title: "The Master's Indwelling",
+    date: '1896',
+    abbr: "Master's Indwelling",
+  }),
+  pg(26003, 'murray-jesus-himself', {
+    ...MURRAY,
+    title: 'Jesus Himself',
+    date: '1893',
+    abbr: 'Jesus Himself',
+  }),
+  pg(41994, 'murray-money', {
+    ...MURRAY,
+    title: "Money: Thoughts for God's Stewards",
+    date: '1897',
+    abbr: 'Money',
+  }),
+  pg(22376, 'meyer-uttermost', {
+    ...MEYER,
+    title: 'Love to the Uttermost: Expositions of John XIII–XXI',
+    date: '1899',
+    abbr: 'Love to the Uttermost',
+  }),
+  pg(25904, 'meyer-baptist', {
+    ...MEYER,
+    title: 'John the Baptist',
+    date: '1900',
+    abbr: 'John the Baptist',
+  }),
+  pg(28416, 'simpson-days', {
+    author: 'A. B. Simpson',
+    died: 1919,
+    kind: 'theology',
+    title: 'Days of Heaven upon Earth',
+    date: '1897',
+    abbr: 'Days of Heaven',
+  }),
+  pg(30241, 'torrey-holy-spirit', {
+    ...TORREY,
+    title: 'The Person and Work of the Holy Spirit',
+    date: '1910',
+    abbr: 'Person & Work of the Spirit',
+  }),
+  pg(51931, 'torrey-bring-men', {
+    ...TORREY,
+    title: 'How to Bring Men to Christ',
+    date: '1893',
+    abbr: 'Bring Men to Christ',
+  }),
+  pg(52648, 'torrey-fundamentals', {
+    ...TORREY,
+    title: 'The Fundamental Doctrines of the Christian Faith',
+    date: '1918',
+    abbr: 'Fundamental Doctrines',
+  }),
+  pg(55743, 'torrey-succeed', {
+    ...TORREY,
+    title: 'How to Succeed in the Christian Life',
+    date: '1906',
+    abbr: 'Succeed in Christian Life',
+  }),
+  pg(38162, 'ryle-practical', {
+    ...RYLE,
+    title: 'Practical Religion',
+    date: '1878',
+    abbr: 'Practical Religion',
+  }),
+  pg(62001, 'ryle-cross', {
+    ...RYLE,
+    title: 'The Cross: A Tract for the Times',
+    date: '1852',
+    abbr: 'The Cross',
+  }),
+  pg(34727, 'ryle-whitefield', {
+    ...RYLE,
+    title: 'A Sketch of the Life and Labors of George Whitefield',
+    date: '1868',
+    abbr: 'Whitefield',
+  }),
+  pg(60669, 'spurgeon-wicket-gate', {
+    ...SPURGEON,
+    title: 'Around the Wicket Gate',
+    date: '1890',
+    abbr: 'Wicket Gate',
+  }),
+  pg(42558, 'spurgeon-illustration', {
+    ...SPURGEON,
+    title: 'The Art of Illustration',
+    date: '1894',
+    abbr: 'Art of Illustration',
+  }),
+  pg(79723, 'spurgeon-treasury-1', {
+    ...SPURGEON,
+    kind: 'commentary',
+    title: 'The Treasury of David, Volume 1 (Psalms 1–26)',
+    date: '1869',
+    abbr: 'Treasury 1',
+  }),
+  pg(79727, 'spurgeon-treasury-2', {
+    ...SPURGEON,
+    kind: 'commentary',
+    title: 'The Treasury of David, Volume 2 (Psalms 27–57)',
+    date: '1870',
+    abbr: 'Treasury 2',
+  }),
+];
+CATALOGUE.push(...WAVE_THREE);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);
