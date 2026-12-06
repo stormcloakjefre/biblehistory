@@ -1,13 +1,15 @@
 # Research Library & Writing Workspace — Phase 0 Architecture
 
-Status: **proposal for review, revision 2** (updated with the owner's
-decisions: cheap and reliable hosting, public-domain texts only, a free or
-low-cost AI tier, offline reading by download, and writing that always works
-offline). No product features have been built. The schema in
+Status: **proposal for review, revision 3**. It includes the owner's
+decisions: cheap and reliable hosting; public-domain and properly attributed
+open-licence texts only; Groq's free tier first, then Claude Haiku within a
+per-user monthly limit; offline reading by download and offline writing
+always; a single user now, with gated, private, invitation-only workspaces
+later; and personal document uploads. No product features have been built. The schema in
 [`db/schema.sql`](../db/schema.sql) is executable, and
 [`db/validation/scenarios.sql`](../db/validation/scenarios.sql) shows that the
 source-location, citation and offline-sync model holds up under the hard cases
-(15 scenarios, 37 checks, all passing on PostgreSQL 16 + pgvector).
+(17 scenarios, 55 checks, all passing on PostgreSQL 16 + pgvector).
 
 ---
 
@@ -23,8 +25,10 @@ source-location, citation and offline-sync model holds up under the hard cases
 | Files | Content-addressed (`sha256/…`), originals immutable. Local disk on the VPS behind an S3-style interface, backed up off-site. |
 | Editor | ProseMirror (via Tiptap). Citations are inline nodes that hold only a `citationId`. |
 | Location model | **Edition → Passage → (passage, code-point offset) ranges = Anchor.** Every highlight, bookmark, citation, note link and AI evidence item points to an Anchor. |
-| AI | Provider-agnostic adapters. Start on **Groq's free tier** (open models); fall back to a cheap paid model for large comparisons (≈ $0.002 per question). Free local embedding model. The server checks every quotation before the UI shows it, whichever model wrote it. |
-| Corpus | **Public domain only** (§4.5). Licence metadata is still recorded per edition. |
+| AI | **Groq's free tier first; when its limits are hit, Claude Haiku 5.5 within a per-user monthly limit** set by you (§6.6). Free local embedding model. The server checks every quotation before the UI shows it, whichever model wrote it. |
+| Corpus | **Public domain, plus open-licence texts with legally correct attribution** (§4.5). Rights rules are enforced by the database. |
+| Users | You alone for now. Later: **invitation-only, private workspaces**. Users share nothing except the read-only base library (§2.4). |
+| Uploads | Each user can add their own documents (PDF, EPUB, HTML, text) to a **private** shelf of their library (§4.6). |
 | Separation | Five Postgres schemas: `core`, `library` (source of truth), `study` (reading layer), `writing` (user's words), `ai`. |
 
 The most important property of the design: **a user can only ever point at
@@ -46,7 +50,7 @@ This branch adds only:
 ```
 docs/architecture.md          this document
 db/schema.sql                 reference schema (Postgres 16 + pgvector)
-db/validation/scenarios.sql   15 scenarios / 37 assertions against the schema
+db/validation/scenarios.sql   17 scenarios / 55 assertions against the schema
 db/validation/run.sh          runs them in a throwaway database
 README.md
 ```
@@ -124,9 +128,19 @@ docs/
 * Every user-data row carries `user_id`. The API sets `app.user_id` per
   transaction, and **Postgres row-level security** enforces ownership as
   defence in depth (scenario S12).
+* **Users and workspaces.** You are the only user for now, with the `owner`
+  role. Later you can invite others. There is no public sign-up: an
+  invitation is a single-use emailed link (only its hash is stored) that
+  expires. Each invited `member` gets a completely private workspace. Their
+  notes, writing, highlights, uploads and AI history are invisible to everyone
+  else, you included, through the app. The one thing users share is the
+  **read-only base library** of rights-cleared texts, so the KJV is stored
+  once rather than once per person. You can see the user list, set each
+  user's AI limit and upload quota, and disable an account. Members can't see
+  other users or raise their own limits (S17).
 * Library content is shared or private per work and edition (`owner_user_id`
-  null = shared). A scanned personal copy of a copyrighted book is private, and
-  RLS hides its passages from other users.
+  null = shared). Uploads are always private to the uploader. The database
+  refuses to make anything shared unless its rights are cleared (S16).
 * AI calls send only the retrieved passages and the question, never the whole
   library. The provider and model are recorded on every message.
 * **Export** (Phase 1, not an afterthought): a single archive containing
@@ -374,34 +388,114 @@ When an edition is re-ingested (a better scan, a fixed importer):
 * A **different edition is never a re-ingest.** A new translation or printing
   is a new `edition` row.
 
-### 4.5 Initial corpus: public domain only
+### 4.5 Corpus and rights: public domain + correctly attributed open licences
 
-Decision: **no licensed texts.** Everything imported is in the public domain
-(judged under US law; publication before 1931 is a safe rule of thumb). The
-licence fields stay in the schema anyway. They record the basis for each text
-("public domain: published 1888") and drive automatic attribution, and they
-keep the door open if that ever changes.
+Decision: **no paid licences, no legal grey areas.** Texts are either in the
+public domain (judged under US law; publication before 1931 is the safe rule
+of thumb) or under an open licence whose conditions the app fulfils
+automatically.
 
-| Group | Texts | Notes |
+**Rules the database enforces** (S16), so they can't be forgotten:
+
+| Rule | Mechanism |
+|---|---|
+| Every text states why we may use it before it can be opened | `edition.rights_basis` required for `status = ready` |
+| Nothing enters the shared library (visible to all users) unless it is public domain or openly licensed **and** its rights were reviewed | check constraint `shared_requires_cleared_rights`. Personal copies can never be shared. |
+| Open-licence texts carry their exact credit line, licence name and licence link | check constraint `open_license_attributed` |
+| Texts whose licence or trademark forbids alteration can't be edited | `edition.text_locked`. Corrections are refused; only a re-import from the official source changes the text. |
+| The source's terms are kept as they were on the day we downloaded | `edition.terms_file_id` → a stored snapshot of the terms page |
+
+**How attribution is handled** (CC BY / CC BY-SA require credit to the
+creator, a copyright notice, the licence name and link, and a note of any
+changes, without implying endorsement):
+
+* The reader shows the credit line in the edition's info panel and in a
+  footer on every page of that text.
+* A citation of an open-licence text prints the short credit in the footnote.
+  Every export (Markdown, Word/PDF later) appends a **"Sources and licences"**
+  section with the full credit line, licence and link for every open-licence
+  text quoted.
+* If you alter a quotation (an ellipsis, a bracketed word, your own
+  revision), the citation is already flagged as modified (§6.5), and the
+  credit then reads "adapted" as the licence requires.
+* **CC BY-SA ("share-alike")**: quoting verbatim with credit is fine. If you
+  *adapt* BY-SA text (for example, your own revised translation built from
+  it), the adaptation must carry the same licence. The app warns when a
+  modified quotation comes from a BY-SA source.
+* The app never presents a licensor as endorsing your work.
+
+*This is a careful engineering reading of the licences, not legal advice.
+Before inviting other users, have a lawyer review this section together with
+§4.6.*
+
+**Specific sources** (verified December 2026):
+
+| Group | Texts | Rights notes |
 |---|---|---|
-| English Bibles | KJV, ASV (1901), WEB, Berean Standard Bible, Douay-Rheims (Challoner), Young's Literal, Brenton's English Septuagint (1851) | KJV is under Crown patent in the UK only. The BSB was dedicated to the public domain in 2023. Clean USFM/OSIS files exist for all of these (e.g. eBible.org). |
-| Greek NT | Robinson-Pierpont Byzantine (2005), Westcott-Hort (1881), Tischendorf 8th | All public domain. |
-| Hebrew OT / Greek OT | Westminster Leningrad Codex; Swete's Septuagint | Public domain. *Rahlfs-Hanhart is copyrighted.* |
-| Church Fathers (English) | ANF (10 vols), NPNF¹ (14), NPNF² (14); Lake's *Apostolic Fathers* (Loeb, 1912–13) | 19th/early-20th-century translations, public domain. CCEL's ThML files are the best-structured source. Check CCEL's terms for its markup, and don't bulk-import sites that claim copyright in their own transcriptions. |
-| Fathers (original languages) | Migne PG/PL scans | Public domain scans; need OCR (Phase 3). |
+| English Bibles | KJV, ASV (1901), WEB, Berean Standard Bible, Douay-Rheims (Challoner), Young's Literal, Brenton's English Septuagint (1851) | Public domain. KJV is under Crown letters patent in the UK only. **"World English Bible" is a trademark usable only for unaltered copies**, so WEB is `text_locked`. Import from eBible.org's official files. |
+| Greek NT | Robinson-Pierpont Byzantine (2005), Westcott-Hort (1881), Tischendorf 8th: public domain. **SBLGNT: CC BY 4.0** | SBLGNT credit line: "SBL Greek New Testament. Copyright © 2010 Society of Biblical Literature and Logos Bible Software." Confirm against sblgnt.com's licence page at import. |
+| Hebrew OT / Greek OT | Westminster Leningrad Codex; Swete's Septuagint | Public domain. *Rahlfs-Hanhart is copyrighted: excluded.* |
+| Greek Fathers (original) | **First1KGreek: CC BY-SA 4.0** (per its repository metadata; confirm the LICENSE file at import) | Share-alike: verbatim quotation with credit is fine; adaptations must be BY-SA. |
+| Church Fathers (English) | ANF (10 vols), NPNF¹ (14), NPNF² (14) (1885–1900 translations); Lake's *Apostolic Fathers* (1912–13) | The translations are public domain. **Where the digital text comes from matters** (see below). |
+| Fathers (Latin/Greek) | Migne PG/PL scans | Public domain scans. Need OCR (Phase 3). |
 
-**One question:** SBLGNT (Greek NT) and First1KGreek (Greek Fathers) are free
-to use but under *open licences* (CC BY / CC BY-SA), which require
-attribution and are not strictly public domain. They are higher-quality
-modern texts. Recommendation: allow open-licence texts, since the app records
-and prints the attribution automatically. Otherwise Robinson-Pierpont and
-Westcott-Hort cover the Greek NT.
+**The Church Fathers source problem.** The convenient digital ANF/NPNF texts
+come from CCEL. CCEL states that its books are based on US public-domain
+editions but **claims copyright on its formatting**, and permits use "for
+personal, educational, or non-profit purposes", with republishing requiring
+permission. Using CCEL files in *your own* private library fits that
+permission. Serving them to other users is closer to republishing. The
+zero-risk plan:
+
+1. **Now (single user):** import CCEL's NPNF/ANF volumes as **your private
+   editions** (`owner_user_id` = you, `license_status = licensed`, terms
+   snapshot stored). The database keeps them out of the shared library, so
+   future users can never see them by accident.
+2. **In parallel:** write to CCEL asking permission to include their texts in
+   a small private, non-commercial, invitation-only library. If they agree,
+   the permission is recorded and the editions can be reviewed into the
+   shared library.
+3. **Fallback with no dependency on anyone:** OCR the original 1880s printed
+   volumes from public scans (Internet Archive) with the Phase 3 pipeline.
+   These become fully public-domain shared editions, and your highlights move
+   across only where you choose.
+
+Other sources follow the same check at import: Wikisource transcriptions of
+public-domain texts are fine; Project Gutenberg texts are public domain in the
+US but carry a "Project Gutenberg" trademark licence in their header, which
+must be kept intact or stripped together with the name.
 
 **Suggested first import (Phase 1):** KJV, WEB, BSB, Robinson-Pierpont,
-Westminster Leningrad Codex, Brenton LXX, plus the NPNF volumes that pair
-naturally with study of John and the new birth: Augustine's *Tractates on
-John* (NPNF¹ 7), Chrysostom's *Homilies on John* (NPNF¹ 14), Cyril of
-Jerusalem's *Catechetical Lectures* (NPNF² 7).
+SBLGNT, Westminster Leningrad Codex, Brenton LXX, plus (as your private
+CCEL editions) Augustine's *Tractates on John* (NPNF¹ 7), Chrysostom's
+*Homilies on John* (NPNF¹ 14) and Cyril of Jerusalem's *Catechetical Lectures*
+(NPNF² 7).
+
+### 4.6 Personal uploads
+
+Every user can add documents to their own library: PDF (text or scanned),
+EPUB, HTML, plain text. Uploads go through the same pipeline as everything
+else (§4.2), so they get the same reader, highlights, citations and search.
+
+* **Always private** to the uploader. An upload can only reach the shared
+  library through your explicit rights review, and only if it is public
+  domain or openly licensed (enforced, S16).
+* **Rights are declared at upload**: public domain (with basis), open licence
+  (credit line + licence link required), or "my own copy for private study".
+  A text can't be opened until this is stated.
+* Excerpts of an uploaded book are sent to the AI provider only when its
+  owner asks a question that retrieves them. Each upload has an "exclude from
+  AI" switch.
+* **Storage quota** per user (default 2 GB, set by you) so one account can't
+  fill the server.
+* DRM-protected e-books can't be imported, and the app won't try to remove
+  DRM.
+* When other users exist, the terms they accept at invitation state that they
+  upload only what they have the right to keep a private copy of. There is a
+  way to remove content on request. (Part of the lawyer review above.)
+
+Phasing: born-digital uploads (text, HTML, EPUB, PDF with a text layer) in
+Phase 2. Scanned PDFs (OCR) in Phase 3.
 
 ---
 
@@ -598,11 +692,40 @@ automatically under a monthly cap you set). Cost per question, assuming
 | Claude Sonnet 5.5 | ≈ $0.03 | ≈ $3 |
 | Claude Opus 5.5 | ≈ $0.07 | ≈ $7 |
 
-Recommendation: Groq free tier for everyday questions, Claude Haiku 5.5 as
-the automatic fallback (well under $1/month at personal-research volumes),
-and a "think harder" option that uses a larger model on request. Models and
-caps are settings, not code. Check Groq's console for your account's live
-limits, and its data-use terms, before relying on it.
+**Decision: Groq first until its limits are hit, then Claude Haiku 5.5
+within a monthly limit, metered per user.** Routing per question
+(`ai.route`, S17):
+
+1. Estimate the question's size (retrieved passages + expected answer).
+2. Use **Groq's free tier** if it is not currently rate-limited and the
+   question fits its per-minute token cap. Groq's API reports remaining quota
+   in its rate-limit headers and answers HTTP 429 when exhausted. Either sets
+   `ai.provider.blocked_until`, and the next question skips Groq until then.
+3. Otherwise use **Claude Haiku 5.5**, but only if this month's spend plus
+   this question's estimated cost stays within the user's limit
+   (`ai.budget.monthly_limit_usd`).
+4. Otherwise reply "monthly AI limit reached", with the date it resets. Free
+   tier questions keep working when Groq's minute or day resets.
+
+**Metering.** Every call is written to `ai.usage` (user, provider, model,
+tokens, cost). Each user sees their own month: questions asked, free vs paid,
+spend against limit. You set each user's limit (suggested default: $2/month,
+which at ≈ $0.002 per Haiku question is about 1,000 large questions). Members
+can read their limit but not change it (S17). A "think harder" option with a
+larger model can be added later as another provider row with its own price;
+it counts against the same limit.
+
+**Things to know:**
+* **Groq's free quota belongs to the deployment, not to each user.** With
+  several users, one heavy user can use up the free minute or day for
+  everyone, after which everyone falls through to Haiku within their own
+  limits. A per-user daily share of the free tier is a small addition if that
+  becomes a problem.
+* Check Groq's terms before inviting other users: free tiers are sometimes
+  limited to development or personal use. If so, the fix is configuration
+  (Groq's paid tier or Haiku only), not code.
+* Check Groq's console for your account's live limits and its data-use terms
+  before relying on it.
 
 ### 6.7 AI grounding protocol (Phase 4)
 
@@ -660,6 +783,8 @@ Postgres:
 | S13 | Reading position upsert/resume. | ✅ |
 | S14 | Offline sync: a device pulls exactly the changes since its last revision (new note, edited bookmark, deleted project item). Other users' changes are invisible. | ✅ |
 | S15 | Highlight made offline against an outdated download: accepted, flagged *needs review*, then re-anchored onto the same words in the corrected text. An up-to-date anchor with wrong text is still rejected. | ✅ |
+| S16 | Rights rules: personal copies can't be shared; shared texts need reviewed rights; open licences need credit line + link; uploads need a stated basis; the WEB text can't be altered except by re-import from the official source. | ✅ |
+| S17 | AI routing: Groq free tier first; too big or rate-limited → Haiku; Haiku only within the user's monthly limit, otherwise "limit reached". Members can read but not raise their limit, and can't see other users or their usage. The owner can. | ✅ |
 
 Two issues the run itself caught and fixed: an anchor naming the wrong
 edition was rejected for the wrong reason (an explicit edition check was
@@ -675,15 +800,15 @@ only describing it.
 
 | Milestone | Contents | Depends on |
 |---|---|---|
-| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth, RLS wiring, Drizzle schema matching `db/schema.sql` | — |
+| 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, Drizzle schema matching `db/schema.sql` | — |
 | 1.0b Local-first core | PWA shell + service worker, local SQLite (WASM/OPFS), change-log pull/push with outbox, Yjs document sync. **Built first, because offline writing cannot be retrofitted.** | 1.0 |
-| 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, SBLGNT), ThML importer for 2–3 NPNF volumes, `bible_book` + versification data | 1.0 |
+| 1.1 Structured import | OSIS/USFM Bible importer (KJV, WEB, BSB, Robinson-Pierpont, SBLGNT, WLC, Brenton), ThML importer for the private CCEL NPNF volumes, rights metadata + terms snapshots, `bible_book` + versification data | 1.0 |
 | 1.2 Reader | Library browser, edition reader (virtualised passages, section navigation, reference jump "Jn 3:5"), in-source and library search | 1.1 |
 | 1.3 Anchors | `@app/core` anchor library (DOM ⇄ passage ⇄ code points) with exhaustive tests (overlaps, multi-passage, astral and combining characters) | 1.2 |
 | 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search (all working offline) | 1.3, 1.0b |
 | 1.5 Workspace + notes | Resizable split pane, Tiptap + Yjs editor with block ids, notes (+ note kinds), local autosave, revisions, mobile tab mode | 1.0b |
 | 1.5b Offline reading | Edition packages, "Download for offline" per edition/collection, storage manager, offline full-text search (FTS5), persistent-storage request, iOS install prompt | 1.2, 1.0b |
-| 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive (generated on the device, so it also works offline) | 1.4, 1.5 |
+| 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive with a "Sources and licences" section (generated on the device, so it also works offline) | 1.4, 1.5 |
 
 ### Phase 2: citations and writing projects
 Citation insert (quotation, citation, paraphrase), footnote rendering and
@@ -691,6 +816,8 @@ formatter, click-through navigation with context flash, verification workflow
 and stale detection, projects + outline tree (sermon series, book chapters),
 document statuses, backlinks ("cited in…", "linked from…"), document link
 nodes.
+Personal uploads v1: text, HTML, EPUB and PDF with a text layer, with rights
+declaration, private shelf and quota (§4.6).
 *Depends on 1.3–1.5.* **Completes MVP acceptance criteria 1–10.**
 
 ### Phase 3: document ingestion
@@ -703,8 +830,8 @@ re-anchoring job, ingestion quality dashboard.
 ### Phase 4: AI research
 Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence
 panel, compare-authors-on-a-passage, summarise-section, project-aware
-suggestions, provider adapters (Groq free tier + Claude Haiku 5.5 fallback,
-per §6.6), monthly spending cap, cost and usage tracking.
+suggestions, provider adapters (Groq free tier → Claude Haiku 5.5, per §6.6),
+per-user monthly limits and usage page, owner's limit settings.
 *Depends on Phases 1–2; best after 3 so scanned material is included.*
 
 ### MVP acceptance criteria → where they are met
@@ -729,7 +856,7 @@ per §6.6), monthly spending cap, cost and usage tracking.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | DOM ⇄ offset mapping bugs (UTF-16 vs code points, combining marks, markup spans) | Highlights land on wrong words | Single shared library, property-based tests, DB trigger rejects mismatched `exact` |
-| Source licensing (modern translations, site-claimed transcriptions) | Legal exposure; unusable data | Licence is a required field. Private by default for anything not public domain or open. Ingestion checklist. |
+| Source licensing (site-claimed formatting copyright, trademarks, attribution duties, user uploads) | Legal exposure; unusable data | Database-enforced rights rules (S16), terms snapshots, CCEL texts private until permission, automatic attribution, private-only uploads, lawyer review before inviting users |
 | Versification differences (Psalms LXX/MT, Malachi 4, Joel, deuterocanon) | Cross-edition queries miss or mis-match verses | `edition.versification` + a mapping table before adding non-KJV-versified editions |
 | OCR quality on polytonic Greek and 19th-century typefaces | Poor search, wrong quotations | Confidence surfacing, verification view, Kraken option, `needs_verification` default |
 | Re-ingestion orphaning annotations | Lost work | Key/hash/fuzzy passage matching, anchor drift view, `needs_review` instead of silent moves |
@@ -744,24 +871,27 @@ per §6.6), monthly spending cap, cost and usage tracking.
 
 ## 9. Decisions
 
-**Settled (revision 2):**
+**Settled:**
 
 | Question | Decision | Effect on the design |
 |---|---|---|
 | Hosting | Cheap and reliable | One ≈ $5–7/month VPS + off-site backups (§2.2, §2.4) |
-| Modern translations | No licences; public domain only | Corpus in §4.5. No private copyrighted imports needed early. |
-| AI provider | As cheap as possible; Groq considered | Groq free tier first, Claude Haiku 5.5 fallback, free local embeddings (§5.2, §6.6) |
+| Texts | No paid licences; public domain + open licences, handled correctly with zero legal risk | Rights rules enforced by the database. CCEL texts kept private to you until permission or OCR replacement (§4.5) |
+| AI | Groq free tier first; Claude Haiku 5.5 when limits are hit, within a monthly limit; per-user metering later | `ai.route` + `ai.budget` + `ai.usage` (§6.6) |
 | Offline | Reading by download; writing offline always | Local-first PWA with sync (§2.5), built in Phase 1 |
+| Users | Just you now; later invitation-only, private, unconnected workspaces | Owner/member roles, invitations, RLS isolation; only the rights-cleared base library is shared (§2.4) |
+| Uploads | Users can add their own documents | Private shelf, rights declared at upload, quota (§4.6); Phase 2 (born-digital) and Phase 3 (scans) |
 
 **Still open:**
 
-1. **Users:** just you for now (the schema is multi-user-ready, but no sharing
-   UI), or a few trusted collaborators early? Real-time co-editing would
-   favour a different sync approach, so it is worth knowing now.
-2. **Open-licence texts:** allow CC BY / CC BY-SA texts such as SBLGNT and
-   First1KGreek, with automatic attribution (§4.5)?
-3. **First import set:** confirm the suggested Phase 1 list in §4.5.
-4. **Devices:** which ones (Windows/Mac laptop, iPhone, iPad, Android)? iOS
+1. **First import set:** confirm the suggested Phase 1 list in §4.5,
+   including CCEL's NPNF volumes as private editions while permission is
+   sought.
+2. **Devices:** which ones (Windows/Mac laptop, iPhone, iPad, Android)? iOS
    affects how hard the app must push "Add to Home Screen".
-5. **AI fallback:** automatic under a monthly cap (suggested: $2), or ask
-   every time?
+3. **Default AI limit** for you: $2/month suggested. Should paid calls happen
+   automatically within it, or ask each time? Both are supported
+   (`ai.budget.ask_before_paid`).
+4. **Shared base library for future users:** confirm that invited users may
+   *read* the same rights-cleared public-domain texts (stored once), with
+   everything they create kept private.

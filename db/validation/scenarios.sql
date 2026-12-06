@@ -28,9 +28,9 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- fixtures --
-insert into core.app_user (id, email, display_name) values
-  ('a0000000-0000-0000-0000-000000000001', 'reader@example.org', 'Reader A'),
-  ('b0000000-0000-0000-0000-000000000002', 'other@example.org',  'Reader B');
+insert into core.app_user (id, email, display_name, role) values
+  ('a0000000-0000-0000-0000-000000000001', 'reader@example.org', 'Reader A', 'owner'),
+  ('b0000000-0000-0000-0000-000000000002', 'other@example.org',  'Reader B', 'member');
 
 insert into library.bible_book (num, osis, name, testament) values (43, 'John', 'John', 'NT');
 
@@ -48,22 +48,28 @@ insert into library.work_author values
   ('10000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000001', 'certain', 1);
 
 insert into library.edition (id, work_id, title, abbreviation, language, versification,
-                             license_status, format, status, fts_config) values
+                             license_status, format, status, fts_config, rights_basis, rights_reviewed_at,
+                             text_locked, license_name, license_url, attribution_text) values
   ('20000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000001',
-   'King James Version', 'KJV', 'en', 'KJV', 'public_domain', 'structured', 'ready', 'english'),
+   'King James Version', 'KJV', 'en', 'KJV', 'public_domain', 'structured', 'ready', 'english',
+   'Public domain (outside the UK, where Crown letters patent apply)', now(), false, null, null, null),
   ('20000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-000000000001',
-   'World English Bible', 'WEB', 'en', 'KJV', 'public_domain', 'structured', 'ready', 'english'),
+   'World English Bible', 'WEB', 'en', 'KJV', 'public_domain', 'structured', 'ready', 'english',
+   'Dedicated to the public domain; name is a trademark for unaltered copies only', now(), true, null, null, null),
   ('20000000-0000-0000-0000-00000000000c', '10000000-0000-0000-0000-000000000001',
    'SBL Greek New Testament', 'SBLGNT', 'grc', 'KJV', 'open_license', 'structured', 'ready',
-   'library.simple_unaccent');
+   'library.simple_unaccent', 'CC BY 4.0', now(), false, 'CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/',
+   'SBL Greek New Testament. Copyright © 2010 Society of Biblical Literature and Logos Bible Software. CC BY 4.0.');
 insert into library.edition (id, work_id, title, abbreviation, language, series, volume,
-                             publication_year, license_status, format, status) values
+                             publication_year, license_status, format, status, rights_basis, rights_reviewed_at) values
   ('20000000-0000-0000-0000-00000000000d', '10000000-0000-0000-0000-000000000002',
    'Tractates on the Gospel of John (trans. Gibb)', 'NPNF1 7', 'en',
-   'Nicene and Post-Nicene Fathers, Series 1', '7', 1888, 'public_domain', 'pdf_text', 'ready');
-insert into library.edition (id, work_id, owner_user_id, title, language, license_status, format, status) values
+   'Nicene and Post-Nicene Fathers, Series 1', '7', 1888, 'public_domain', 'pdf_text', 'ready',
+   'US public domain: published 1888; text from a scan of the printed volume', now());
+insert into library.edition (id, work_id, owner_user_id, title, language, license_status, format, status, rights_basis) values
   ('20000000-0000-0000-0000-00000000000e', '10000000-0000-0000-0000-000000000003',
-   'a0000000-0000-0000-0000-000000000001', 'Scanned commentary', 'en', 'personal_copy', 'pdf_scanned', 'ready');
+   'a0000000-0000-0000-0000-000000000001', 'Scanned commentary', 'en', 'personal_copy', 'pdf_scanned', 'ready',
+   'Uploader states they own a physical copy; private to uploader');
 insert into library.edition_contributor values
   ('20000000-0000-0000-0000-00000000000d', 'e0000000-0000-0000-0000-000000000002', 'translator', 1);
 
@@ -518,6 +524,79 @@ select pg_temp.rejects($$
   values ('a0000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-00000000000e',
           '40000000-0000-0000-0000-00000000e001', 6, '40000000-0000-0000-0000-00000000e001', 19, 'born of rater')$$,
   'an up-to-date anchor with wrong text is still rejected') \gset
+
+\echo
+\echo '== S16 Rights rules are enforced by the database =='
+select pg_temp.rejects($$
+  insert into library.edition (work_id, title, language, license_status, format, rights_basis, rights_reviewed_at)
+  values ('10000000-0000-0000-0000-000000000001', 'ESV', 'en', 'personal_copy', 'structured', 'I own a copy', now())$$,
+  'a personal copy can never be put in the shared library (visible to all users)') \gset
+select pg_temp.rejects($$
+  insert into library.edition (work_id, title, language, license_status, format, rights_basis, rights_reviewed_at)
+  values ('10000000-0000-0000-0000-000000000001', 'Some PD Bible', 'en', 'public_domain', 'structured', 'PD', null)$$,
+  'a public-domain text is not shared until its rights have been reviewed') \gset
+select pg_temp.rejects($$
+  insert into library.edition (work_id, owner_user_id, title, language, license_status, format, rights_basis)
+  values ('10000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'BY text', 'grc',
+          'open_license', 'structured', 'CC BY 4.0')$$,
+  'an open-licence text without attribution and licence link is rejected') \gset
+select pg_temp.rejects($$
+  insert into library.edition (work_id, owner_user_id, title, language, license_status, format, status)
+  values ('10000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000002', 'Upload', 'en',
+          'personal_copy', 'pdf_text', 'ready')$$,
+  'an upload cannot become readable without stating its rights basis') \gset
+select pg_temp.rejects($$
+  update library.passage set text = replace(text, 'Most certainly', 'Truly')
+   where id = '40000000-0000-0000-0000-00000000b305'$$,
+  'the WEB text cannot be altered (trademark: unaltered copies only)') \gset
+set app.text_change_reason = 'reingest';
+update library.passage set text = text where id = '40000000-0000-0000-0000-00000000b305';
+reset app.text_change_reason;
+select pg_temp.check(true, 're-import from the official source is still possible') \gset
+select e.abbreviation, e.attribution_text
+  from library.edition e
+ where e.license_status = 'open_license' and e.id in (select edition_id from study.anchor);
+select pg_temp.check(
+  (select count(*) = 1 from library.edition where license_status = 'open_license' and attribution_text like '%Copyright%'),
+  'open-licence editions carry a credit line that exports and citations can print') \gset
+
+\echo
+\echo '== S17 AI routing: free tier first, then Haiku within the user''s monthly limit =='
+insert into ai.provider (id, api, model, priority, is_free, max_request_tokens, input_usd_per_mtok, output_usd_per_mtok) values
+  ('groq-free',    'openai-compatible', 'gpt-oss-120b',     1, true,  8000, 0,    0),
+  ('claude-haiku', 'anthropic',         'claude-haiku-5-5', 2, false, null, 0.10, 0.50);
+insert into ai.budget (user_id, monthly_limit_usd) values
+  ('a0000000-0000-0000-0000-000000000001', 2.00),
+  ('b0000000-0000-0000-0000-000000000002', 0.00);
+select pg_temp.check(ai.route('a0000000-0000-0000-0000-000000000001', 5000, 1000) = 'groq-free',
+  'everyday question (6k tokens) → Groq free tier') \gset
+select pg_temp.check(ai.route('a0000000-0000-0000-0000-000000000001', 20000, 1500) = 'claude-haiku',
+  'question too big for the free tier''s per-minute cap → Haiku') \gset
+update ai.provider set blocked_until = now() + interval '1 minute' where id = 'groq-free';   -- Groq answered 429
+select pg_temp.check(ai.route('a0000000-0000-0000-0000-000000000001', 5000, 1000) = 'claude-haiku',
+  'free tier rate-limited → falls through to Haiku') \gset
+select pg_temp.check(ai.route('b0000000-0000-0000-0000-000000000002', 5000, 1000) is null,
+  'user with a $0 paid limit gets "limit reached" instead of a paid call') \gset
+insert into ai.usage (user_id, provider_id, model, input_tokens, output_tokens, cost_usd, outcome)
+values ('a0000000-0000-0000-0000-000000000001', 'claude-haiku', 'claude-haiku-5-5', 0, 0, 1.999, 'ok');
+select pg_temp.check(ai.route('a0000000-0000-0000-0000-000000000001', 20000, 1500) is null,
+  'monthly limit nearly used up ($1.999 of $2) → next paid call refused') \gset
+update ai.provider set blocked_until = null where id = 'groq-free';
+select pg_temp.check(ai.route('a0000000-0000-0000-0000-000000000001', 5000, 1000) = 'groq-free',
+  '…while free-tier questions keep working once Groq''s minute resets') \gset
+set role app;
+set app.user_id = 'b0000000-0000-0000-0000-000000000002';
+update ai.budget set monthly_limit_usd = 100 where user_id = 'b0000000-0000-0000-0000-000000000002';
+select pg_temp.check((select monthly_limit_usd = 0 from ai.budget where user_id = 'b0000000-0000-0000-0000-000000000002'),
+  'a member can read but not raise their own AI limit (update silently matches no rows)') \gset
+select pg_temp.check((select count(*) = 0 from ai.usage), 'a member cannot see anyone else''s AI usage') \gset
+select pg_temp.check((select count(*) = 1 from core.app_user), 'a member sees only their own user record') \gset
+set app.user_id = 'a0000000-0000-0000-0000-000000000001';
+update ai.budget set monthly_limit_usd = 1.00 where user_id = 'b0000000-0000-0000-0000-000000000002';
+select pg_temp.check((select count(*) = 2 from core.app_user), 'the owner sees all users') \gset
+reset role; reset app.user_id;
+select pg_temp.check((select monthly_limit_usd = 1.00 from ai.budget where user_id = 'b0000000-0000-0000-0000-000000000002'),
+  'the owner can set a member''s monthly limit') \gset
 
 \echo
 \echo 'ALL SCENARIOS PASSED'

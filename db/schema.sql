@@ -46,11 +46,29 @@ alter text search configuration library.simple_unaccent
 -- -----------------------------------------------------------------------------
 -- core
 -- -----------------------------------------------------------------------------
+-- Gated, private workspaces: no public sign-up. The owner invites people; each
+-- user's notes, writing, annotations, uploads and AI history are invisible to
+-- every other user (row-level security below). The only thing users share is
+-- the read-only base library of rights-cleared texts.
 create table core.app_user (
-  id            uuid primary key default gen_random_uuid(),
-  email         text not null unique,
-  display_name  text not null,
-  created_at    timestamptz not null default now()
+  id                   uuid primary key default gen_random_uuid(),
+  email                text not null unique,
+  display_name         text not null,
+  role                 text not null default 'member' check (role in ('owner','member')),
+  storage_quota_bytes  bigint not null default 2147483648,   -- 2 GiB of personal uploads
+  created_at           timestamptz not null default now(),
+  disabled_at          timestamptz
+);
+create unique index one_owner on core.app_user ((true)) where role = 'owner';
+
+create table core.invitation (
+  id           uuid primary key default gen_random_uuid(),
+  email        text not null,
+  token_hash   bytea not null unique,         -- only the hash of the emailed token is stored
+  invited_by   uuid not null references core.app_user,
+  expires_at   timestamptz not null,
+  accepted_at  timestamptz,
+  accepted_by  uuid references core.app_user
 );
 -- Sessions, passkeys, OAuth links are owned by the auth library (Phase 1).
 
@@ -122,6 +140,13 @@ create table library.edition (
   license_name       text,                    -- 'CC BY 4.0'
   license_url        text,
   rights_note        text,
+  rights_basis       text,      -- why we may use it: 'US public domain: published 1888'
+  attribution_text   text,      -- exact credit line, incl. copyright notice, printed wherever required
+  share_alike        boolean not null default false,  -- CC BY-SA: adaptations must carry the same licence
+  text_locked        boolean not null default false,  -- trademark / licence forbids altering the text (e.g. WEB)
+  terms_file_id      uuid,      -- snapshot of the source's terms page at download time (→ source_file)
+  rights_reviewed_at timestamptz,
+  rights_reviewed_by uuid references core.app_user,
   -- content state
   format             text not null
                      check (format in ('structured','html','text','epub',
@@ -131,9 +156,23 @@ create table library.edition (
                      check (status in ('pending','ingesting','ready','needs_review',
                                        'failed','archived')),
   created_at         timestamptz not null default now(),
-  updated_at         timestamptz not null default now()
+  updated_at         timestamptz not null default now(),
+  -- Rights rules, enforced by the database rather than by good intentions:
+  -- open licences must carry their attribution and licence link;
+  constraint open_license_attributed check (
+    license_status <> 'open_license'
+    or (attribution_text is not null and license_name is not null and license_url is not null)),
+  -- nothing becomes visible to all users unless it is public domain or openly
+  -- licensed AND someone has reviewed the rights (personal copies stay private);
+  constraint shared_requires_cleared_rights check (
+    owner_user_id is not null
+    or (license_status in ('public_domain','open_license')
+        and rights_basis is not null and rights_reviewed_at is not null)),
+  -- every text, shared or uploaded, states its basis before it can be read.
+  constraint ready_requires_basis check (status <> 'ready' or rights_basis is not null)
 );
 create index on library.edition (work_id);
+-- (edition.terms_file_id → source_file is added after source_file exists)
 
 create table library.edition_contributor (
   edition_id  uuid not null references library.edition on delete cascade,
@@ -164,7 +203,8 @@ create table library.source_file (
   id                 uuid primary key default gen_random_uuid(),
   edition_id         uuid not null references library.edition on delete restrict,
   role               text not null check (role in ('original','ocr_output','page_image',
-                                                    'derived_text','cover','offline_package')),
+                                                    'derived_text','cover','offline_package',
+                                                    'terms_snapshot')),
   sha256             bytea not null,
   storage_key        text not null,          -- 'sha256/ab/cd/abcd…'
   media_type         text not null,
@@ -187,6 +227,8 @@ create table library.edition_package (
   created_at            timestamptz not null default now(),
   unique (edition_id, text_version, includes_page_images)
 );
+
+alter table library.edition add foreign key (terms_file_id) references library.source_file;
 
 create table library.ingestion_run (
   id                     uuid primary key default gen_random_uuid(),
@@ -307,13 +349,16 @@ create table library.passage_revision (
 );
 
 create function library.passage_text_guard() returns trigger language plpgsql as $$
+declare reason text := coalesce(nullif(current_setting('app.text_change_reason', true), ''), 'user_correction');
 begin
   new.text_hash := sha256(convert_to(new.text, 'UTF8'));
   if tg_op = 'UPDATE' and new.text is distinct from old.text then
+    if reason <> 'reingest' and (select text_locked from library.edition where id = new.edition_id) then
+      raise exception 'edition text is locked (licence/trademark forbids altering it); re-import from the official source instead';
+    end if;
     insert into library.passage_revision (passage_id, text_version, text, text_hash, reason, created_by)
     values (old.id, old.text_version, old.text, old.text_hash,
-            coalesce(nullif(current_setting('app.text_change_reason', true), ''), 'user_correction'),
-            nullif(current_setting('app.user_id', true), '')::uuid);
+            reason, nullif(current_setting('app.user_id', true), '')::uuid);
     new.text_version := old.text_version + 1;
     update library.edition set text_version = text_version + 1, updated_at = now()
      where id = new.edition_id;
@@ -664,6 +709,62 @@ create table ai.document_chunk_embedding (
   primary key (chunk_id, model_id)
 );
 
+-- AI routing and metering. Providers are tried in priority order: the free
+-- tier first, then paid models, but a paid model only while the user's
+-- monthly limit has room. Rate-limit state is per provider (the free quota
+-- belongs to the whole deployment), spending is per user.
+create table ai.provider (
+  id                    text primary key,          -- 'groq-free', 'claude-haiku'
+  api                   text not null,             -- adapter: 'openai-compatible', 'anthropic'
+  model                 text not null,
+  priority              smallint not null,         -- lower = tried first
+  is_free               boolean not null default false,
+  max_request_tokens    integer,                   -- free tier: tokens/minute caps one request
+  input_usd_per_mtok    numeric(10,4) not null default 0,
+  output_usd_per_mtok   numeric(10,4) not null default 0,
+  enabled               boolean not null default true,
+  blocked_until         timestamptz                -- set from 429 / rate-limit headers
+);
+
+create table ai.budget (
+  user_id            uuid primary key references core.app_user,
+  monthly_limit_usd  numeric(8,2) not null default 2.00,   -- owner sets per user
+  ask_before_paid    boolean not null default false
+);
+
+create table ai.usage (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null references core.app_user,
+  provider_id    text not null references ai.provider,
+  model          text not null,
+  input_tokens   integer not null,
+  output_tokens  integer not null,
+  cost_usd       numeric(12,6) not null,
+  outcome        text not null check (outcome in ('ok','rate_limited','error')),
+  created_at     timestamptz not null default now()
+);
+create index usage_user_month_idx on ai.usage (user_id, created_at);
+
+create function ai.month_spend(p_user uuid) returns numeric language sql stable as $$
+  select coalesce(sum(cost_usd), 0) from ai.usage
+   where user_id = p_user and created_at >= date_trunc('month', now())
+$$;
+
+-- Pick the provider for one request, or null = "monthly AI limit reached".
+create function ai.route(p_user uuid, p_in_tokens int, p_out_tokens int) returns text
+language sql stable as $$
+  select p.id from ai.provider p
+   where p.enabled
+     and (p.blocked_until is null or p.blocked_until <= now())
+     and (p.max_request_tokens is null or p_in_tokens + p_out_tokens <= p.max_request_tokens)
+     and (p.is_free or
+          ai.month_spend(p_user)
+            + (p_in_tokens * p.input_usd_per_mtok + p_out_tokens * p.output_usd_per_mtok) / 1e6
+            <= coalesce((select monthly_limit_usd from ai.budget b where b.user_id = p_user), 0))
+   order by p.priority
+   limit 1
+$$;
+
 create table ai.conversation (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references core.app_user,
@@ -767,6 +868,22 @@ begin
                     with check (user_id = core.current_user_id())', t.table_schema, t.table_name);
   end loop;
 end $$;
+
+-- Users can see themselves; only the owner sees and manages everyone.
+create function core.current_user_is_owner() returns boolean language sql stable security definer
+  set search_path = core, pg_temp
+as $$ select exists (select 1 from core.app_user where id = core.current_user_id() and role = 'owner') $$;
+
+alter table core.app_user   enable row level security;
+alter table core.invitation enable row level security;
+create policy self_or_owner on core.app_user
+  using (id = core.current_user_id() or core.current_user_is_owner());
+create policy owner_manages on core.invitation using (core.current_user_is_owner());
+
+-- A user can read their own AI limit but only the owner can change it.
+drop policy owner_only on ai.budget;
+create policy read_own   on ai.budget for select using (user_id = core.current_user_id());
+create policy owner_sets on ai.budget using (core.current_user_is_owner());
 
 alter table core.change_log enable row level security;
 create policy owner_only on core.change_log using (user_id = core.current_user_id());
