@@ -665,6 +665,7 @@ input:where([type="checkbox"], [type="radio"]) {
 }
 .menu-item.danger {
   color: var(--danger);
+  border: 0;
 }
 .menu-icon {
   display: inline-grid;
@@ -682,6 +683,20 @@ input:where([type="checkbox"], [type="radio"]) {
 }
 .tab-more .menu-list {
   right: 0.4rem;
+}
+
+/* The list's column is narrow and scrolls: keep its menus inside it. */
+.doc-list .menu-list {
+  min-width: 0;
+  width: max-content;
+  max-width: 14.5rem;
+}
+
+.new-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-inline: 0.75rem 0.9rem;
 }
 
 /* ------------------------------------------------------------ panel header */
@@ -742,13 +757,8 @@ input:where([type="checkbox"], [type="radio"]) {
 
 .doc-list-actions {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 0.4rem;
-}
-
-.doc-list-actions button {
-  padding: 0.35rem 0.75rem;
-  font-size: 0.9rem;
 }
 
 .doc-list input[type="search"] {
@@ -846,10 +856,65 @@ input:where([type="checkbox"], [type="radio"]) {
   margin-bottom: 1rem;
 }
 
-.editor-bar select {
-  font-size: 0.85rem;
-  padding-block: 0.25rem;
-  padding-inline-start: 0.55rem;
+/* The document's properties, under its title: small chips that are selects. */
+.doc-props {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 42rem;
+  margin: 0.4rem 0 0.9rem;
+}
+.doc-props :where(select) {
+  height: 1.9rem;
+  padding-block: 0;
+  padding-inline-start: 0.7rem;
+  border-color: var(--line);
+  border-radius: 999px;
+  background-color: var(--surface-2);
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.doc-props :where(select:hover) {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.status-chip {
+  position: relative;
+  display: inline-flex;
+  --dot: var(--muted);
+}
+.status-chip::before {
+  content: "";
+  position: absolute;
+  left: 0.7rem;
+  top: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: -0.25rem;
+  border-radius: 50%;
+  background: var(--dot);
+  pointer-events: none;
+}
+.status-chip :where(select) {
+  padding-inline-start: 1.55rem;
+  color: var(--text);
+}
+.doc-props[data-status="researching"] .status-chip {
+  --dot: #7f9cb5;
+}
+.doc-props[data-status="drafting"] .status-chip {
+  --dot: #d9b25a;
+}
+.doc-props[data-status="revising"] .status-chip {
+  --dot: #c9825a;
+}
+.doc-props[data-status="complete"] .status-chip {
+  --dot: var(--success);
+}
+.doc-props[data-status="archived"] .status-chip {
+  --dot: var(--line-strong);
 }
 
 .editor .back {
@@ -1865,29 +1930,37 @@ button.danger {
   padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--line);
 }
+.tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding-right: 0.35rem;
+  margin-right: 0.15rem;
+  border-right: 1px solid var(--line);
+}
+.tool-group:last-of-type {
+  border-right: 0;
+}
 .tool {
-  min-width: 2.4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-width: 2.3rem;
   height: 2.2rem;
-  padding: 0 0.5rem;
+  padding: 0 0.45rem;
   background: transparent;
   color: var(--text);
   border: 1px solid transparent;
-  border-radius: 6px;
-  font-size: 0.9rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
 }
 .tool:hover {
-  border-color: var(--line);
+  background: var(--surface-2);
 }
 .tool[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.tool-bold {
-  font-weight: 700;
-}
-.tool-italic {
-  font-style: italic;
-  font-family: var(--serif);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 /* ------------------------------------------------------------ versions */
@@ -2123,7 +2196,9 @@ button.danger {
 
 /* -------------------------------------------------------------- preaching */
 .present-btn {
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 .present {
   position: fixed;
