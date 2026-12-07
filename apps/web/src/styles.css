@@ -1050,7 +1050,7 @@ input:where([type="checkbox"], [type="radio"]) {
   overflow: auto;
   padding: 1.75rem max(2rem, calc((100% - 44rem) / 2)) 3rem;
   font-family: var(--serif);
-  font-size: 1.28rem;
+  font-size: calc(1.28rem * var(--reader-scale, 1));
   line-height: 1.6;
   font-variant-numeric: oldstyle-nums;
 }
@@ -1067,7 +1067,144 @@ input:where([type="checkbox"], [type="radio"]) {
 
 .reader-text[lang="hbo"] {
   direction: rtl;
-  font-size: 1.35rem;
+  font-size: calc(1.35rem * var(--reader-scale, 1));
+}
+
+/* ------------------------------------------------------------ reader title */
+.reader-title {
+  margin: 0.5rem 0 2rem;
+  text-align: center;
+}
+.reader-title h1 {
+  margin: 0.15rem 0 0.2rem;
+  font-family: var(--serif);
+  font-size: 1.9em;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+  color: var(--text);
+}
+.reader-eyebrow,
+.reader-where {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.reader-eyebrow {
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.reader-where:empty {
+  display: none;
+}
+.reader-title::after {
+  content: "";
+  display: block;
+  width: 2.5rem;
+  height: 2px;
+  margin: 1rem auto 0;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0.55;
+}
+
+/* The section read so far: a hairline under the reader's bar. */
+.reader-progress {
+  position: relative;
+  flex: none;
+  height: 2px;
+  margin-top: -1px;
+}
+.reader-progress span {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform: scaleX(var(--progress, 0));
+  transform-origin: left;
+  transition: transform 0.12s linear;
+}
+
+.reader-progress[data-idle] {
+  visibility: hidden;
+}
+
+.reader-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-left: auto;
+}
+
+/* The search field's clear button, in the interface's colours. */
+input[type="search"]::-webkit-search-cancel-button {
+  appearance: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  background: var(--muted);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  cursor: pointer;
+}
+
+/* ------------------------------------------------------------ text size */
+.text-size .menu-list {
+  min-width: 0;
+}
+.text-size-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.text-size-steps {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding-inline: 0.25rem;
+}
+.size-step {
+  width: 5px;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+.size-step:nth-child(1) {
+  height: 6px;
+}
+.size-step:nth-child(2) {
+  height: 8px;
+}
+.size-step:nth-child(3) {
+  height: 10px;
+}
+.size-step:nth-child(4) {
+  height: 12px;
+}
+.size-step:nth-child(5) {
+  height: 14px;
+}
+.size-step:nth-child(6) {
+  height: 16px;
+}
+.size-step:nth-child(7) {
+  height: 18px;
+}
+.size-step[data-on] {
+  background: var(--accent);
+}
+.text-size-reset {
+  margin-left: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .reader-heading {
