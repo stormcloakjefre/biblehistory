@@ -3,13 +3,14 @@
  * opens its passage in the reader (library citations) or can be corrected
  * (sources outside the library).
  */
+import { type PMNode, quotationsInDoc } from '@rlw/core';
 import { type Editor, useEditorState } from '@tiptap/react';
 import { useState } from 'react';
 import type { Citation } from '../local/study.ts';
 import { openInReader } from '../reader/navigate.ts';
 import { useSession } from '../session.ts';
 import { CiteSource } from './CiteSource.tsx';
-import { citationOrder } from './citationNode.ts';
+import { canCheck, checks, quotationMatch } from './checks.ts';
 import { type Footnote, Runs, useFootnotes } from './citations.tsx';
 
 const KIND: Record<string, string> = {
@@ -19,11 +20,13 @@ const KIND: Record<string, string> = {
 };
 
 export function Footnotes({ editor, focus }: { editor: Editor; focus: number | null }) {
-  const order = useEditorState({
+  // Each citation in reading order, with the quoted words beside it.
+  const found = useEditorState({
     editor,
-    selector: ({ editor: e }) => citationOrder(e.state.doc).join(','),
+    selector: ({ editor: e }) => JSON.stringify(quotationsInDoc(e.getJSON() as PMNode)),
   });
-  const ids = order ? order.split(',') : [];
+  const quoted: { citationId: string; text: string | null }[] = JSON.parse(found || '[]');
+  const ids = quoted.map((q) => q.citationId);
   const notes = useFootnotes(ids);
   const [editing, setEditing] = useState<Citation | null>(null);
   const [editingLibrary, setEditingLibrary] = useState<string | null>(null);
@@ -57,6 +60,7 @@ export function Footnotes({ editor, focus }: { editor: Editor; focus: number | n
               {f && (
                 <NoteActions
                   note={f}
+                  inText={quoted[i]?.text ?? null}
                   onOpen={() =>
                     f.citation.edition_id &&
                     openInReader({
@@ -85,24 +89,57 @@ export function Footnotes({ editor, focus }: { editor: Editor; focus: number | n
 
 function NoteActions({
   note,
+  inText,
   onOpen,
   onEdit,
   onRemove,
 }: {
   note: Footnote;
+  inText: string | null;
   onOpen: () => void;
   onEdit: () => void;
   onRemove: () => void;
 }) {
+  const { store } = useSession();
   const c = note.citation;
+  const match = quotationMatch(c, inText);
+  const list = checks(c, match);
   return (
     <span className="note-actions">
       <span className="note-kind">
         {KIND[c.kind]}
         {c.source_id ? ' · outside the library' : ''}
-        {c.verification === 'needs_verification' ? ' · check against the source' : ''}
-        {c.anchor_status && c.anchor_status !== 'ok' ? ' · the source text has changed' : ''}
       </span>
+      <span className="note-checks">
+        {list.map((x) => (
+          <span key={x.text} className={`cstate cstate-${x.tone}`}>
+            {x.text}
+          </span>
+        ))}
+      </span>
+      {c.verification === 'verified' ? (
+        <button
+          type="button"
+          className="quiet note-btn"
+          onClick={() => void store.study.setChecked(c.id, false)}
+        >
+          Unmark
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="note-btn"
+          disabled={!canCheck(c, match)}
+          title={
+            canCheck(c, match)
+              ? 'You have compared this with the source and it is right'
+              : 'Fix the quotation, or cite the passage again, before marking it checked'
+          }
+          onClick={() => void store.study.setChecked(c.id, true)}
+        >
+          Mark checked
+        </button>
+      )}
       {c.anchor_id && (
         <button type="button" className="quiet note-btn" onClick={onOpen}>
           Open source

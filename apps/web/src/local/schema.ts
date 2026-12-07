@@ -206,5 +206,8 @@ export const LOCAL_SCHEMA: string[] = [
    );
    create index citation_source on citation (source_id);
    delete from kv where key = 'pull_cursor';`,
+  // 6: when a citation was checked against its source (2.2).
+  `alter table citation add column verified_at text;
+   delete from kv where key = 'pull_cursor';`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;

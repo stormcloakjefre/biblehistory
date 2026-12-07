@@ -115,6 +115,7 @@ const COLUMNS: Record<StudyTable, { key: string; cols: string[] }> = {
       'comment',
       'locator',
       'verification',
+      'verified_at',
       'created_at',
       'updated_at',
       'deleted_at',
@@ -135,8 +136,9 @@ const SENT: Record<StudyTable, string[]> = {
   'writing.project': COLUMNS['writing.project'].cols,
   'writing.project_item': COLUMNS['writing.project_item'].cols,
   'writing.source': COLUMNS['writing.source'].cols,
+  // The device asks for a check (verification); the server records it (verified_at).
   'writing.citation': COLUMNS['writing.citation'].cols.filter(
-    (c) => c !== 'verification' && c !== 'created_at',
+    (c) => c !== 'verified_at' && c !== 'created_at',
   ),
 };
 
@@ -172,7 +174,8 @@ export interface Citation {
   lead_in: string | null;
   comment: string | null;
   locator: string | null;
-  verification: string;
+  verification: 'unverified' | 'needs_verification' | 'verified';
+  verified_at: string | null;
   deleted_at: string | null;
   anchor_id: string | null;
   source_id: string | null;
@@ -691,15 +694,51 @@ export class StudyStore {
     return id;
   }
 
+  /**
+   * Mark a citation as checked against its source, or not. Shown at once; the
+   * server records the check, or answers that the source has changed.
+   */
+  setChecked(id: string, checked: boolean) {
+    return this.patch('writing.citation', id, {
+      verification: checked ? 'verified' : 'unverified',
+      verified_at: checked ? now() : null,
+    });
+  }
+
+  /**
+   * Change how a citation reads. Changing a checked citation's words or place
+   * means it needs checking again; changing only its lead-in or comment keeps
+   * the check, without claiming a new one.
+   */
   updateCitation(id: string, patch: CitationPatch) {
-    return this.patch('writing.citation', id, patch);
+    return this.serial(async () => {
+      const [row] = await this.db.query<Row>('select * from citation where id = ?', [id]);
+      if (!row) return;
+      const next: Row = { ...row, ...patch, updated_at: now() };
+      const reworded = (['kind', 'quoted_text', 'locator'] as const).some(
+        (k) => k in patch && (patch[k] ?? null) !== (row[k] ?? null),
+      );
+      if (reworded && row.verification === 'verified') {
+        next.verification = 'needs_verification';
+        next.verified_at = null;
+      }
+      const spec = COLUMNS['writing.citation'];
+      await this.write([
+        { sql: upsertSql('writing.citation'), params: spec.cols.map((c) => toSql(next[c])) },
+        // The server keeps its own record of a check unless asked for a new one.
+        ...this.queue('writing.citation', id, 'upsert', {
+          ...next,
+          verification: next.verification === 'verified' ? 'needs_verification' : next.verification,
+        }),
+      ]);
+    });
   }
 
   /** Citations by id (deleted ones too: a document may still hold them). */
   async citations(ids?: string[]): Promise<Citation[]> {
     const rows = await this.db.query<Citation>(
       `select c.id, c.kind, c.quoted_text, c.lead_in, c.comment, c.locator, c.verification,
-              c.deleted_at, c.anchor_id, c.source_id, a.label, a.edition_id, a.section_id,
+              c.verified_at, c.deleted_at, c.anchor_id, c.source_id, a.label, a.edition_id, a.section_id,
               a.start_passage_id, a.status as anchor_status
          from citation c left join anchor a on a.id = c.anchor_id
         ${ids ? `where c.id in (${ids.map(() => '?').join(',') || 'null'})` : ''}`,

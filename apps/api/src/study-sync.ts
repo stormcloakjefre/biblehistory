@@ -156,6 +156,11 @@ export const CitationRow = z
     lead_in: opt(60),
     comment: opt(300),
     locator: opt(100),
+    /**
+     * What the writer asks for: 'verified' (checked against the source) or
+     * 'unverified'. The server decides and records the check (migration 0011).
+     */
+    verification: z.enum(['unverified', 'needs_verification', 'verified']).default('unverified'),
     updated_at: ts,
     deleted_at: tsOrNull,
   })
@@ -279,7 +284,29 @@ export async function applyStudyMutation(
            and c.anchor_id is not distinct from excluded.anchor_id
            and c.source_id is not distinct from excluded.source_id
         returning id`.execute(tx);
-      return done.rows.length > 0 ? applied : current(tx, m.table, 'id', r.id);
+      if (done.rows.length === 0) return current(tx, m.table, 'id', r.id);
+      // The check: only the server sets verified, from the source as it is now.
+      // A library passage whose words have changed cannot be marked checked;
+      // a checked source citation whose words or place changed needs checking again.
+      await sql`
+        update writing.citation c
+           set verification = case
+                 when ${r.verification} = 'verified'
+                   then case when x.h is null then 'needs_verification' else 'verified' end
+                 when ${r.verification} = 'unverified' and c.verification = 'verified'
+                   then 'unverified'
+                 when c.verification = 'verified' and x.h is distinct from c.verified_against_hash
+                   then 'needs_verification'
+                 else c.verification
+               end,
+               verified_at = case when ${r.verification} = 'verified' and x.h is not null
+                                  then now() else c.verified_at end,
+               verified_against_hash = case when ${r.verification} = 'verified' and x.h is not null
+                                            then x.h else c.verified_against_hash end
+          from (select writing.citation_check_hash(c2) as h
+                  from writing.citation c2 where c2.id = ${r.id}) x
+         where c.id = ${r.id}`.execute(tx);
+      return applied;
     }
 
     case 'writing.project': {

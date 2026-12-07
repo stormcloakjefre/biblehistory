@@ -712,7 +712,23 @@ source…** cites a source outside the library. Footnote numbers are a CSS
 counter and the notes list under the editor; a note opens its passage in the
 reader (scrolled to and flashed) or can be corrected. Export writes Pandoc
 footnotes and adds the outside sources to `SOURCES.md` and
-`sources.csl.json`. Verification and stale detection are 2.2.
+`sources.csl.json`.
+
+*Built in 2.2 (checking citations):* each note under the editor shows its
+state (not checked yet, checked on a date, check again) and **Mark checked**.
+The device only asks; the server records the check (migration 0011): the
+hash of the cited text as it is now, or of a source citation's words and
+place. A passage whose words have changed cannot be marked checked; it must
+be cited again. When a library passage's text changes, a trigger sets every
+citation over it back to `needs_verification`, and the change log carries
+that to every device. Editing a checked source citation's words or place
+asks for a new check; changing only its lead-in or comment keeps it.
+The quoted words in the writing are compared with the cited text on the
+device (`compareQuotation` in `@rlw/core`): the same words pass; an
+ellipsis or [bracketed] change whose remaining pieces are the source's, in
+order, is allowed but flagged; anything else is flagged as differing and
+cannot be marked checked. **Check citations** in the writing list shows
+every citation across your documents, those needing attention first.
 
 **Integrity rules.**
 

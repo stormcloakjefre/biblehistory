@@ -1750,3 +1750,108 @@ sup.cite.ProseMirror-selectednode {
     background: transparent;
   }
 }
+
+/* ------------------------------------------------------- checking citations (2.2) */
+.note-checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.cstate {
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.74rem;
+  border: 1px solid var(--line);
+}
+
+.cstate-ok {
+  color: #3f7a4c;
+  border-color: color-mix(in srgb, #3f7a4c 45%, transparent);
+}
+
+.cstate-todo {
+  color: var(--muted);
+}
+
+.cstate-warn {
+  color: #9a6411;
+  border-color: color-mix(in srgb, #b7892d 55%, transparent);
+  background: color-mix(in srgb, #b7892d 10%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .cstate-ok {
+    color: #8cc79a;
+  }
+  .cstate-warn {
+    color: #e2b867;
+  }
+}
+
+.citation-review h2 {
+  font-size: 1.3rem;
+  margin: 0.5rem 0;
+}
+
+.review-filter {
+  display: flex;
+  gap: 1rem;
+  border: 0;
+  padding: 0;
+  margin: 0 0 1rem;
+  font-family: var(--sans);
+  font-size: 0.9rem;
+}
+
+.review-legend {
+  float: left;
+  margin-right: 0.5rem;
+  color: var(--muted);
+}
+
+.review-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 1rem;
+  max-width: 44rem;
+}
+
+.review-list > li {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.review-where {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.review-doc {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.review-note {
+  font-family: var(--serif);
+}
+
+.review-quote {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--line);
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  display: grid;
+  gap: 0.3rem;
+}

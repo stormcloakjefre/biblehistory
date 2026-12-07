@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CitationReview } from './CitationReview.tsx';
 import { DocumentEditor } from './DocumentEditor.tsx';
 import { DocumentList } from './DocumentList.tsx';
 import { ImportWriting } from './ImportWriting.tsx';
@@ -8,6 +9,7 @@ const OPEN_KEY = 'rlw:openDocument';
 export function WritingPane() {
   const [openId, setOpenId] = useState<string | null>(() => localStorage.getItem(OPEN_KEY));
   const [importing, setImporting] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   useEffect(() => {
     if (openId) localStorage.setItem(OPEN_KEY, openId);
     else localStorage.removeItem(OPEN_KEY);
@@ -15,14 +17,28 @@ export function WritingPane() {
 
   const open = (id: string) => {
     setImporting(false);
+    setReviewing(false);
     setOpenId(id);
   };
 
   return (
     <section className="writing" aria-label="Notes and writing">
-      <div className="writing-grid" data-open={openId || importing ? 'doc' : 'list'}>
-        <DocumentList selected={openId} onOpen={open} onImport={() => setImporting(true)} />
-        {importing ? (
+      <div className="writing-grid" data-open={openId || importing || reviewing ? 'doc' : 'list'}>
+        <DocumentList
+          selected={openId}
+          onOpen={open}
+          onImport={() => {
+            setReviewing(false);
+            setImporting(true);
+          }}
+          onReview={() => {
+            setImporting(false);
+            setReviewing(true);
+          }}
+        />
+        {reviewing ? (
+          <CitationReview onOpen={open} onClose={() => setReviewing(false)} />
+        ) : importing ? (
           <ImportWriting
             onCancel={() => setImporting(false)}
             onDone={(id) => {

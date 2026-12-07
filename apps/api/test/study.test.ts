@@ -420,4 +420,92 @@ describe.skipIf(!integrationEnabled)('reading layer sync (integration)', () => {
     });
     expect(refused?.status).toBe('rejected');
   });
+
+  it('records checks on the server and asks again when the source text changes', async () => {
+    const a = anchor({
+      start_offset: 0,
+      end_offset: 3,
+      exact: 'For',
+      prefix: '',
+      suffix: ' God so loved the world.',
+    });
+    const cite = { id: randomUUID(), anchor_id: a.id, kind: 'reference', updated_at: at(10) };
+    const source = { id: randomUUID(), kind: 'book', title: 'A Book', updated_at: at(10) };
+    const outside = {
+      id: randomUUID(),
+      source_id: source.id,
+      kind: 'quotation',
+      quoted_text: 'Words',
+      locator: 'p. 1',
+      updated_at: at(10),
+    };
+    await push(
+      owner,
+      { table: 'study.anchor', op: 'insert', row: a },
+      { table: 'writing.citation', op: 'upsert', row: cite },
+      { table: 'writing.source', op: 'upsert', row: source },
+      { table: 'writing.citation', op: 'upsert', row: outside },
+    );
+    const state = async (id: string) =>
+      (
+        await h.admin.query(
+          'select verification, verified_at, verified_against_hash from writing.citation where id = $1',
+          [id],
+        )
+      ).rows[0];
+
+    // Marked checked: the server records when, and the hash of the text it checked.
+    await push(
+      owner,
+      {
+        table: 'writing.citation',
+        op: 'upsert',
+        row: { ...cite, verification: 'verified', updated_at: at(9) },
+      },
+      {
+        table: 'writing.citation',
+        op: 'upsert',
+        row: { ...outside, verification: 'verified', updated_at: at(9) },
+      },
+    );
+    expect(await state(cite.id)).toMatchObject({ verification: 'verified' });
+    expect((await state(cite.id)).verified_against_hash).not.toBeNull();
+    expect(await state(outside.id)).toMatchObject({ verification: 'verified' });
+
+    // The source citation's place changes: it needs checking again.
+    await push(owner, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...outside, locator: 'p. 2', verification: 'verified', updated_at: at(8) },
+    });
+    // (a device that still thinks it is verified sends verified: the server checks the new place)
+    expect(await state(outside.id)).toMatchObject({ verification: 'verified' });
+    await push(owner, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...outside, locator: 'p. 3', verification: 'needs_verification', updated_at: at(7) },
+    });
+    expect(await state(outside.id)).toMatchObject({ verification: 'needs_verification' });
+
+    // The library text changes under the citation: back to needs_verification, and devices hear of it.
+    await h.admin.query(
+      "update library.passage set text = replace(text, 'For God so', 'Yea God so') where id = $1",
+      [v16.id],
+    );
+    expect(await state(cite.id)).toMatchObject({ verification: 'needs_verification' });
+    expect((await pull(owner)).find((c) => c.id === cite.id)?.row).toMatchObject({
+      verification: 'needs_verification',
+    });
+    // Words that are no longer the source's cannot be marked checked.
+    await push(owner, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...cite, verification: 'verified', updated_at: new Date().toISOString() },
+    });
+    expect(await state(cite.id)).toMatchObject({ verification: 'needs_verification' });
+    await h.admin.query(
+      "update library.passage set text = replace(text, 'Yea God so', 'For God so') where id = $1",
+      [v16.id],
+    );
+  });
 });
