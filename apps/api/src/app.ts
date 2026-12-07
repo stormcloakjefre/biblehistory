@@ -14,6 +14,7 @@ import {
 } from './auth.ts';
 import type { Config } from './config.ts';
 import { registerLibrary } from './library.ts';
+import { registerRevisions } from './revisions.ts';
 import { registerSync } from './sync.ts';
 
 declare module 'fastify' {
@@ -163,6 +164,7 @@ export async function buildApp({ db, config, logger = true }: AppOptions) {
   }));
 
   registerSync(app, db, requireUser);
+  registerRevisions(app, db, requireUser);
   registerLibrary(app, db, requireUser);
 
   return app;

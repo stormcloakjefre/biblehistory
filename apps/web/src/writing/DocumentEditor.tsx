@@ -1,12 +1,24 @@
 import Collaboration from '@tiptap/extension-collaboration';
 import Placeholder from '@tiptap/extension-placeholder';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../local/store.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { BlockIds } from './blockIds.ts';
 import { KIND_LABELS } from './DocumentList.tsx';
+import { Versions } from './Versions.tsx';
+
+export const NOTE_KIND_LABELS: Record<string, string> = {
+  observation: 'Observation',
+  question: 'Question',
+  argument: 'Argument',
+  interpretation: 'Interpretation',
+  connection: 'Connection',
+  quotation: 'Quotation',
+  idea: 'Idea',
+};
 
 const STATUS_LABELS: Record<Status, string> = {
   idea: 'Idea',
@@ -21,6 +33,7 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
   const { store } = useSession();
   const meta = useStoreQuery(() => store.getDocument(id), [id]);
   const [body, setBody] = useState<Y.Doc | null>(null);
+  const [versions, setVersions] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +77,20 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
             </option>
           ))}
         </select>
+        {meta.kind === 'note' && (
+          <select
+            aria-label="Note kind"
+            value={meta.note_kind ?? ''}
+            onChange={(e) => void store.updateMeta(id, { note_kind: e.target.value || null })}
+          >
+            <option value="">Any kind of note</option>
+            {Object.entries(NOTE_KIND_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           aria-label="Status"
           value={meta.status}
@@ -79,6 +106,14 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
         <button
           type="button"
           className="quiet"
+          aria-pressed={versions}
+          onClick={() => setVersions(!versions)}
+        >
+          Versions
+        </button>
+        <button
+          type="button"
+          className="quiet"
           onClick={() => {
             if (window.confirm(`Delete “${meta.title || 'Untitled'}”?`)) {
               void store.updateMeta(id, { deleted_at: new Date().toISOString() });
@@ -90,7 +125,7 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
         </button>
       </div>
       <TitleField id={id} title={meta.title} />
-      <Body doc={body} />
+      <Body doc={body} docId={id} versions={versions} onCloseVersions={() => setVersions(false)} />
     </article>
   );
 }
@@ -137,7 +172,17 @@ function TitleField({ id, title }: { id: string; title: string }) {
   );
 }
 
-function Body({ doc }: { doc: Y.Doc }) {
+function Body({
+  doc,
+  docId,
+  versions,
+  onCloseVersions,
+}: {
+  doc: Y.Doc;
+  docId: string;
+  versions: boolean;
+  onCloseVersions: () => void;
+}) {
   const editor = useEditor(
     {
       extensions: [
@@ -145,10 +190,62 @@ function Body({ doc }: { doc: Y.Doc }) {
         StarterKit.configure({ undoRedo: false }),
         Collaboration.configure({ document: doc }),
         Placeholder.configure({ placeholder: 'Start writing…' }),
+        BlockIds,
       ],
       editorProps: { attributes: { class: 'prose', 'aria-label': 'Body' } },
     },
     [doc],
   );
-  return <EditorContent editor={editor} />;
+  if (!editor) return null;
+  return (
+    <>
+      <Toolbar editor={editor} />
+      {versions && <Versions docId={docId} editor={editor} onClose={onCloseVersions} />}
+      <EditorContent editor={editor} />
+    </>
+  );
+}
+
+/** Formatting, with large enough targets for a finger on the iPad. */
+function Toolbar({ editor }: { editor: Editor }) {
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bold: e.isActive('bold'),
+      italic: e.isActive('italic'),
+      h2: e.isActive('heading', { level: 2 }),
+      h3: e.isActive('heading', { level: 3 }),
+      bullets: e.isActive('bulletList'),
+      numbers: e.isActive('orderedList'),
+      quote: e.isActive('blockquote'),
+    }),
+  });
+  const chain = () => editor.chain().focus();
+  const buttons: [string, string, boolean, () => void][] = [
+    ['B', 'Bold', state.bold, () => chain().toggleBold().run()],
+    ['I', 'Italic', state.italic, () => chain().toggleItalic().run()],
+    ['H2', 'Heading', state.h2, () => chain().toggleHeading({ level: 2 }).run()],
+    ['H3', 'Subheading', state.h3, () => chain().toggleHeading({ level: 3 }).run()],
+    ['•', 'Bulleted list', state.bullets, () => chain().toggleBulletList().run()],
+    ['1.', 'Numbered list', state.numbers, () => chain().toggleOrderedList().run()],
+    ['“', 'Quotation', state.quote, () => chain().toggleBlockquote().run()],
+  ];
+  return (
+    <div className="toolbar" role="toolbar" aria-label="Formatting">
+      {buttons.map(([text, label, active, run]) => (
+        <button
+          key={label}
+          type="button"
+          className={`tool tool-${label.split(' ')[0]?.toLowerCase()}`}
+          aria-label={label}
+          title={label}
+          aria-pressed={active}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={run}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
 }

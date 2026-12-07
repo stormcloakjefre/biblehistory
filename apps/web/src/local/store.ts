@@ -143,7 +143,7 @@ export class Store {
 
   async updateMeta(
     id: string,
-    patch: Partial<Pick<DocumentMeta, 'title' | 'kind' | 'status' | 'deleted_at'>>,
+    patch: Partial<Pick<DocumentMeta, 'title' | 'kind' | 'note_kind' | 'status' | 'deleted_at'>>,
   ) {
     const current = await this.getDocument(id);
     if (!current) return;
