@@ -417,26 +417,27 @@ select pg_temp.check((select not quote_verified from ai.evidence where marker = 
 
 \echo
 \echo '== S11 Semantic retrieval maps back to exact passages (pgvector, per-model index) =='
-insert into ai.embedding_model (provider, model, dimensions) values ('test', 'toy-3d', 3);
+insert into ai.embedding_model (provider, model, dimensions) values ('test', 'toy-3d', 3)
+  returning id as toy \gset
 insert into ai.library_chunk (id, edition_id, start_passage_id, end_passage_id, text, content_hash, chunker_version) values
   ('a3000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000a303',
    '40000000-0000-0000-0000-00000000a305', 'John 3:3-5 …', '\x00', 'v1'),
   ('a3000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-00000000000d', '40000000-0000-0000-0000-00000000d125',
    '40000000-0000-0000-0000-00000000d125', 'Two births …', '\x00', 'v1');
 insert into ai.library_chunk_embedding values
-  ('a3000000-0000-0000-0000-000000000001', 1, '[0.9,0.1,0.0]'),
-  ('a3000000-0000-0000-0000-000000000002', 1, '[0.1,0.9,0.2]');
-create index on ai.library_chunk_embedding using hnsw ((embedding::vector(3)) vector_cosine_ops) where model_id = 1;
+  ('a3000000-0000-0000-0000-000000000001', :toy, '[0.9,0.1,0.0]'),
+  ('a3000000-0000-0000-0000-000000000002', :toy, '[0.1,0.9,0.2]');
+create index on ai.library_chunk_embedding using hnsw ((embedding::vector(3)) vector_cosine_ops) where model_id = :toy;
 select e.abbreviation, s.passage_key || ' … ' || t.passage_key as passages,
        round((ce.embedding::vector(3) <=> '[0.2,0.8,0.1]')::numeric, 3) as distance
   from ai.library_chunk_embedding ce join ai.library_chunk c on c.id = ce.chunk_id
   join library.edition e on e.id = c.edition_id
   join library.passage s on s.id = c.start_passage_id join library.passage t on t.id = c.end_passage_id
- where ce.model_id = 1 order by ce.embedding::vector(3) <=> '[0.2,0.8,0.1]' limit 2;
+ where ce.model_id = :toy order by ce.embedding::vector(3) <=> '[0.2,0.8,0.1]' limit 2;
 select pg_temp.check(
   (select c.start_passage_id = '40000000-0000-0000-0000-00000000d125'
      from ai.library_chunk_embedding ce join ai.library_chunk c on c.id = ce.chunk_id
-    where ce.model_id = 1 order by ce.embedding::vector(3) <=> '[0.2,0.8,0.1]' limit 1),
+    where ce.model_id = :toy order by ce.embedding::vector(3) <=> '[0.2,0.8,0.1]' limit 1),
   'nearest chunk resolves to Augustine Tract. 12.5 passage') \gset
 
 \echo
@@ -564,7 +565,10 @@ select pg_temp.check(
 \echo '== S17 AI routing: free tier first, then Haiku within the user''s monthly limit =='
 insert into ai.provider (id, api, model, priority, is_free, max_request_tokens, input_usd_per_mtok, output_usd_per_mtok) values
   ('groq-free',    'openai-compatible', 'gpt-oss-120b',     1, true,  8000, 0,    0),
-  ('claude-haiku', 'anthropic',         'claude-haiku-5-5', 2, false, null, 0.10, 0.50);
+  ('claude-haiku', 'anthropic',         'claude-haiku-5-5', 2, false, null, 0.10, 0.50)
+on conflict (id) do update set api = excluded.api, model = excluded.model, priority = excluded.priority,
+  is_free = excluded.is_free, max_request_tokens = excluded.max_request_tokens,
+  input_usd_per_mtok = excluded.input_usd_per_mtok, output_usd_per_mtok = excluded.output_usd_per_mtok;
 insert into ai.budget (user_id, monthly_limit_usd) values
   ('a0000000-0000-0000-0000-000000000001', 2.00),
   ('b0000000-0000-0000-0000-000000000002', 0.00);
