@@ -15,6 +15,7 @@ import {
   fetchConversations,
 } from '../api.ts';
 import { useActiveEditor } from '../writing/activeEditor.ts';
+import { AiUsage } from './AiUsage.tsx';
 import { openInReader } from './navigate.ts';
 
 const ERRORS: Record<string, string> = {
@@ -41,6 +42,9 @@ export function Ask({
   const [past, setPast] = useState<{ id: string; title: string | null }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The paid model is needed and this person asked to be asked first (4.3). */
+  const [confirm, setConfirm] = useState<{ model: string; estimate: number } | null>(null);
+  const [usageOpen, setUsageOpen] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -56,11 +60,12 @@ export function Ask({
     if (count) end.current?.scrollIntoView({ block: 'end' });
   }, [count]);
 
-  const submit = async () => {
+  const submit = async (allowPaid = false) => {
     const q = question.trim();
     if (q.length < 3 || busy) return;
     setBusy(true);
     setError(null);
+    setConfirm(null);
     setMessages((m) => [
       ...m,
       {
@@ -78,6 +83,7 @@ export function Ask({
         q,
         conversation ?? undefined,
         scope === 'edition' ? editionId : undefined,
+        allowPaid,
       );
       setConversation(r.conversation_id);
       setMessages((m) => [...m, r.message]);
@@ -87,6 +93,13 @@ export function Ask({
         .catch(() => {});
     } catch (err) {
       setMessages((m) => m.slice(0, -1));
+      if (err instanceof ApiError && err.code === 'confirm_paid') {
+        setConfirm({
+          model: String(err.data.model ?? 'the paid model'),
+          estimate: Number(err.data.estimate_usd ?? 0),
+        });
+        return;
+      }
       setError(
         err instanceof ApiError
           ? (ERRORS[err.code] ?? 'Something went wrong.')
@@ -106,6 +119,21 @@ export function Ask({
       setError('That conversation could not be opened.');
     }
   };
+
+  if (usageOpen)
+    return (
+      <div className="reader-text ask">
+        <AiUsage
+          onClose={() => {
+            setUsageOpen(false);
+            fetchAskStatus()
+              .then(setStatus)
+              .catch(() => {});
+          }}
+        />
+      </div>
+    );
+  const share = status && status.limit_usd > 0 ? status.spent_usd / status.limit_usd : 0;
 
   return (
     <div className="reader-text ask">
@@ -139,6 +167,9 @@ export function Ask({
             New question
           </button>
         )}
+        <button type="button" className="quiet" onClick={() => setUsageOpen(true)}>
+          Usage
+        </button>
         <button type="button" className="quiet" onClick={onClose}>
           Back to reading
         </button>
@@ -174,6 +205,32 @@ export function Ask({
         <div ref={end} />
       </div>
 
+      {confirm && (
+        <div
+          className="reader-notice ask-confirm"
+          role="alertdialog"
+          aria-label="Use the paid model?"
+        >
+          <p>
+            The free AI service is busy or the question is too big for it. Answer with{' '}
+            {confirm.model} for at most about $
+            {confirm.estimate < 0.01 ? '0.01' : confirm.estimate.toFixed(2)}?
+          </p>
+          <button type="button" onClick={() => void submit(true)}>
+            Yes, answer
+          </button>{' '}
+          <button type="button" className="quiet" onClick={() => setConfirm(null)}>
+            Not now
+          </button>
+        </div>
+      )}
+      {status?.available && share >= 0.8 && (
+        <p className="reader-notice" role="status">
+          {share >= 1
+            ? 'Your monthly limit for the paid AI is used up; only the free service can answer until next month.'
+            : `You have used ${Math.round(share * 100)}% of your monthly limit for the paid AI.`}
+        </p>
+      )}
       {error && (
         <p className="reader-notice" role="alert">
           {error}
@@ -204,7 +261,7 @@ export function Ask({
           Ask
         </button>
       </form>
-      {status && status.limit_usd > 0 && status.spent_usd > 0 && (
+      {status && status.spent_usd > 0 && share < 0.8 && (
         <p className="muted ask-spend">
           Paid AI this month: ${status.spent_usd.toFixed(2)} of ${status.limit_usd.toFixed(2)}
         </p>

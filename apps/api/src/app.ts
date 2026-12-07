@@ -20,6 +20,7 @@ import { registerLibrary } from './library.ts';
 import { registerRevisions } from './revisions.ts';
 import { registerSync } from './sync.ts';
 import { registerUploads } from './uploads.ts';
+import { registerUsage } from './usage.ts';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -186,6 +187,7 @@ export async function buildApp({
   }
   registerCorrections(app, db, requireUser);
   registerAsk(app, db, requireUser, embedder, adapters);
+  registerUsage(app, db, requireUser);
   registerUploads(app, db, requireUser, config.storageDir ?? null);
 
   return app;

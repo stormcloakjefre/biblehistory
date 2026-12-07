@@ -260,6 +260,10 @@ panel says Ask is not set up and nothing is sent anywhere.
   is too big for it, within each user's monthly limit (default $2; the
   owner sets it per user in `ai.budget`).
 
+The owner sees everyone's AI spending and sets limits in Ask → Usage
+(spending only; nobody's questions are shown). "Ask first" makes Ask check
+with that person before each paid answer.
+
 Put them in `deploy/.env` (never in the repository) and restart the `api`
 service. Providers, models and prices are rows in `ai.provider`; set
 `enabled = false` to stop using one. Spending is in `ai.usage`:

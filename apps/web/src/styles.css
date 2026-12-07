@@ -2309,3 +2309,36 @@ button.link {
   background: color-mix(in srgb, #5a6f8c 12%, transparent);
   border-bottom: 1px dashed #5a6f8c;
 }
+
+/* AI usage and limits (4.3). */
+.ai-usage h3 {
+  margin: 0.6rem 0 0.4rem;
+  font-size: 1rem;
+}
+.usage-table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.6rem 0;
+  font-size: 0.9rem;
+}
+.usage-table caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.3rem;
+}
+.usage-table th,
+.usage-table td {
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+}
+.usage-limit input {
+  width: 5.5rem;
+}
+.meter {
+  width: 100%;
+  height: 0.6rem;
+}
+.ask-confirm p {
+  margin: 0 0 0.4rem;
+}

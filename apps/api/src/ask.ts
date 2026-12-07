@@ -422,6 +422,8 @@ const Ask = z.object({
   conversation_id: z.uuid().optional(),
   /** Only this book. */
   edition: z.uuid().optional(),
+  /** Go ahead with a paid model, for a user who asked to be asked first (4.3). */
+  allow_paid: z.boolean().default(false),
 });
 
 const estimate = (s: string) => Math.ceil(s.length / 3.5);
@@ -439,13 +441,15 @@ export function registerAsk(
   app.get('/api/ai/status', { preHandler: requireUser }, async (req) =>
     withUser(db, uid(req), async (tx) => {
       const r = (
-        await sql<{ spent: string; limit: string }>`
+        await sql<{ spent: string; limit: string; ask_first: boolean | null }>`
           select ai.month_spend(core.current_user_id())::text as spent,
+                 (select ask_before_paid from ai.budget
+                   where user_id = core.current_user_id()) as ask_first,
                  coalesce((select monthly_limit_usd from ai.budget
                             where user_id = core.current_user_id()), 2.00)::text as limit`.execute(
           tx,
         )
-      ).rows[0] as { spent: string; limit: string };
+      ).rows[0] as { spent: string; limit: string; ask_first: boolean | null };
       const providers = (
         await sql<{ id: string; api: string; model: string; is_free: boolean; blocked: boolean }>`
           select id, api, model, is_free, coalesce(blocked_until > now(), false) as blocked
@@ -456,6 +460,7 @@ export function registerAsk(
         providers: providers.map(({ api: _, ...p }) => p),
         spent_usd: Number(r.spent),
         limit_usd: Number(r.limit),
+        ask_before_paid: r.ask_first ?? false,
       };
     }),
   );
@@ -505,10 +510,17 @@ export function registerAsk(
           output_usd_per_mtok: string;
         }>`select * from ai.routes(core.current_user_id(), ${input}, ${MAX_OUT})`.execute(tx)
       ).rows.filter((r) => adapters[r.api]);
-      return { history, sources, routes };
+      const askFirst =
+        (
+          await sql<{ a: boolean }>`
+            select ask_before_paid as a from ai.budget where user_id = core.current_user_id()`.execute(
+            tx,
+          )
+        ).rows[0]?.a ?? false;
+      return { history, sources, routes, input, askFirst };
     });
     if (!prep) return reply.code(404).send({ error: 'not_found' });
-    const { history, sources, routes } = prep;
+    const { history, sources, routes, input, askFirst } = prep;
 
     let answer: AskResult | null = null;
     let used: (typeof routes)[number] | null = null;
@@ -525,6 +537,19 @@ export function registerAsk(
           error: 'limit_reached',
           message:
             'The free AI service is busy and your monthly AI limit is reached. Try again later.',
+        });
+      // Someone who wants to be asked before a paid model is used is asked,
+      // with what this question would cost at most.
+      const first = routes[0] as (typeof routes)[number];
+      if (!first.is_free && askFirst && !q.allow_paid)
+        return reply.code(409).send({
+          error: 'confirm_paid',
+          message: 'The free AI service is busy. Answering with the paid model costs a little.',
+          model: first.model,
+          estimate_usd:
+            (input * Number(first.input_usd_per_mtok) +
+              MAX_OUT * Number(first.output_usd_per_mtok)) /
+            1e6,
         });
       const request: AskRequest = {
         system: SYSTEM,
