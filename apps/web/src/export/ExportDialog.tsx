@@ -1,8 +1,16 @@
 import { proseMirrorToMarkdown } from '@rlw/core';
 import { useEffect, useRef, useState } from 'react';
 import { type Edition, fetchEditions } from '../api.ts';
+import type { Source } from '../local/study.ts';
 import { useSession } from '../session.ts';
-import { buildArchiveFiles, gatherExport, safeName, saveFile, zipArchive } from './archive.ts';
+import {
+  buildArchiveFiles,
+  footnoteText,
+  gatherExport,
+  safeName,
+  saveFile,
+  zipArchive,
+} from './archive.ts';
 
 /** Export v1: everything as one .zip, made on this device (works offline). */
 export function ExportDialog({ onClose }: { onClose: () => void }) {
@@ -69,7 +77,18 @@ export async function downloadMarkdown(
   id: string,
   title: string,
 ) {
-  const md = proseMirrorToMarkdown(await store.bodyJson(id));
+  let editions: Edition[] = [];
+  try {
+    editions = await fetchEditions();
+  } catch {
+    editions = JSON.parse(localStorage.getItem('rlw:editions') ?? '[]') as Edition[];
+  }
+  const footnote = footnoteText(
+    await store.study.citations(),
+    await store.db.query<Source>('select * from source'),
+    editions,
+  );
+  const md = proseMirrorToMarkdown(await store.bodyJson(id), { footnote });
   const head = title ? `# ${title.replace(/\n/g, ' ')}\n\n` : '';
   saveFile(head + md, `${safeName(title)}.md`, 'text/markdown');
 }

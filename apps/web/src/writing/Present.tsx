@@ -19,6 +19,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type * as Y from 'yjs';
+import { CitationNode } from './citationNode.ts';
 
 type Theme = 'light' | 'dark' | 'warm';
 interface Settings {
@@ -133,6 +134,7 @@ export function Present({
       editable: false,
       extensions: [
         StarterKit.configure({ undoRedo: false }),
+        CitationNode,
         Collaboration.configure({ document: doc }),
       ],
       editorProps: { attributes: { class: 'present-text' } },

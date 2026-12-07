@@ -50,7 +50,7 @@ export type OutboxEntry =
   | { seq: number; tbl: 'writing.document'; row_id: string; payload: DocumentMutation }
   | {
       seq: number;
-      tbl: `study.${string}` | 'writing.project' | 'writing.project_item';
+      tbl: `study.${string}` | Exclude<import('./study.ts').StudyTable, `study.${string}`>;
       row_id: string;
       payload: { op: 'insert' | 'upsert' | 'delete'; row: Record<string, unknown> };
     };
@@ -294,6 +294,8 @@ export class Store {
         order by case tbl
                    when 'study.anchor' then 1
                    when 'writing.project' then 1
+                   when 'writing.source' then 1
+                   when 'writing.citation' then 3
                    when 'study.highlight_style' then 2
                    when 'study.tag' then 2
                    when 'study.highlight' then 3

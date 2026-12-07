@@ -8,7 +8,7 @@
  * slot or tag name, so two devices that create "grace" offline make the same
  * record rather than two that collide on the server's unique name.
  */
-import type { AnchorDraft } from '@rlw/core';
+import type { AnchorDraft, CitationKind, SourceFields } from '@rlw/core';
 import type { Row, SqlValue, Statement } from './db.ts';
 import type { Store } from './store.ts';
 
@@ -22,6 +22,8 @@ export const STUDY_TABLES = [
   'study.reading_position',
   'writing.project',
   'writing.project_item',
+  'writing.source',
+  'writing.citation',
 ] as const;
 export type StudyTable = (typeof STUDY_TABLES)[number];
 export const isStudyTable = (t: string): t is StudyTable =>
@@ -75,6 +77,49 @@ const COLUMNS: Record<StudyTable, { key: string; cols: string[] }> = {
     key: 'id',
     cols: ['id', 'project_id', 'document_id', 'sort_key', 'updated_at', 'deleted_at'],
   },
+  'writing.source': {
+    key: 'id',
+    cols: [
+      'id',
+      'kind',
+      'title',
+      'author',
+      'editor',
+      'translator',
+      'container_title',
+      'publisher',
+      'place',
+      'issued',
+      'edition',
+      'volume',
+      'issue',
+      'pages',
+      'url',
+      'accessed',
+      'doi',
+      'isbn',
+      'note',
+      'updated_at',
+      'deleted_at',
+    ],
+  },
+  'writing.citation': {
+    key: 'id',
+    cols: [
+      'id',
+      'anchor_id',
+      'source_id',
+      'kind',
+      'quoted_text',
+      'lead_in',
+      'comment',
+      'locator',
+      'verification',
+      'created_at',
+      'updated_at',
+      'deleted_at',
+    ],
+  },
 };
 const local = (t: StudyTable) => t.slice(t.indexOf('.') + 1);
 
@@ -89,6 +134,10 @@ const SENT: Record<StudyTable, string[]> = {
   'study.reading_position': COLUMNS['study.reading_position'].cols,
   'writing.project': COLUMNS['writing.project'].cols,
   'writing.project_item': COLUMNS['writing.project_item'].cols,
+  'writing.source': COLUMNS['writing.source'].cols,
+  'writing.citation': COLUMNS['writing.citation'].cols.filter(
+    (c) => c !== 'verification' && c !== 'created_at',
+  ),
 };
 
 export type ProjectKind = 'general' | 'sermon_series' | 'book' | 'article_series' | 'study';
@@ -106,6 +155,41 @@ export interface ProjectItem {
   document_id: string;
   sort_key: string;
 }
+
+/** A source outside the library (2.1). */
+export interface Source extends SourceFields {
+  id: string;
+  note: string | null;
+  updated_at: string;
+}
+export type SourceInput = Omit<Source, 'id' | 'updated_at'>;
+
+/** A citation with what the footnote and click-through need. */
+export interface Citation {
+  id: string;
+  kind: CitationKind;
+  quoted_text: string | null;
+  lead_in: string | null;
+  comment: string | null;
+  locator: string | null;
+  verification: string;
+  deleted_at: string | null;
+  anchor_id: string | null;
+  source_id: string | null;
+  /** The library passage, when it cites one. */
+  label: string | null;
+  edition_id: string | null;
+  section_id: string | null;
+  start_passage_id: string | null;
+  anchor_status: string | null;
+}
+export type CitationPatch = Partial<
+  Pick<Citation, 'kind' | 'lead_in' | 'comment' | 'locator' | 'quoted_text' | 'deleted_at'>
+>;
+
+const SOURCE_FIELDS = COLUMNS['writing.source'].cols.filter(
+  (c) => !['id', 'updated_at', 'deleted_at'].includes(c),
+);
 
 /** The six highlight colours. Their names are the user's to change ("Promise", "Christology"…). */
 export const DEFAULT_STYLES = [
@@ -554,6 +638,112 @@ export class StudyStore {
     });
   }
 
+  // ---------------------------------------------------------- citations
+  /** Cite a passage in the library: its anchor and the citation, written together. */
+  async citeLibrary(input: AnchorInput, kind: CitationKind): Promise<string> {
+    const anchorId = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    const t = now();
+    await this.write([
+      ...this.anchorStatements(anchorId, input, t),
+      ...this.put('writing.citation', {
+        id,
+        anchor_id: anchorId,
+        source_id: null,
+        kind,
+        quoted_text: kind === 'quotation' ? input.exact : null,
+        lead_in: null,
+        comment: null,
+        locator: null,
+        verification: 'unverified',
+        created_at: t,
+        updated_at: t,
+        deleted_at: null,
+      }),
+    ]);
+    return id;
+  }
+
+  /** Cite a source outside the library. */
+  async citeSource(
+    sourceId: string,
+    c: { kind: CitationKind } & Omit<CitationPatch, 'kind' | 'deleted_at'>,
+  ): Promise<string> {
+    const id = crypto.randomUUID();
+    const t = now();
+    const quoted = c.quoted_text?.trim() || null;
+    await this.write(
+      this.put('writing.citation', {
+        id,
+        anchor_id: null,
+        source_id: sourceId,
+        kind: c.kind === 'quotation' && !quoted ? 'reference' : c.kind,
+        quoted_text: quoted,
+        lead_in: c.lead_in?.trim() || null,
+        comment: c.comment?.trim() || null,
+        locator: c.locator?.trim() || null,
+        verification: 'unverified',
+        created_at: t,
+        updated_at: t,
+        deleted_at: null,
+      }),
+    );
+    return id;
+  }
+
+  updateCitation(id: string, patch: CitationPatch) {
+    return this.patch('writing.citation', id, patch);
+  }
+
+  /** Citations by id (deleted ones too: a document may still hold them). */
+  async citations(ids?: string[]): Promise<Citation[]> {
+    const rows = await this.db.query<Citation>(
+      `select c.id, c.kind, c.quoted_text, c.lead_in, c.comment, c.locator, c.verification,
+              c.deleted_at, c.anchor_id, c.source_id, a.label, a.edition_id, a.section_id,
+              a.start_passage_id, a.status as anchor_status
+         from citation c left join anchor a on a.id = c.anchor_id
+        ${ids ? `where c.id in (${ids.map(() => '?').join(',') || 'null'})` : ''}`,
+      ids ?? [],
+    );
+    return rows;
+  }
+
+  sources(): Promise<Source[]> {
+    return this.db.query<Source>(
+      `select * from source where deleted_at is null order by lower(coalesce(author, '')), lower(title)`,
+    );
+  }
+
+  /** Sources by id, deleted ones too (an old footnote still names its source). */
+  sourcesById(ids: string[]): Promise<Source[]> {
+    if (!ids.length) return Promise.resolve([]);
+    return this.db.query<Source>(
+      `select * from source where id in (${ids.map(() => '?').join(',')})`,
+      ids,
+    );
+  }
+
+  async createSource(input: SourceInput): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.write(
+      this.put('writing.source', {
+        ...cleanSource(input),
+        id,
+        updated_at: now(),
+        deleted_at: null,
+      }),
+    );
+    return id;
+  }
+
+  updateSource(id: string, input: SourceInput) {
+    return this.patch('writing.source', id, cleanSource(input));
+  }
+
+  deleteSource(id: string) {
+    return this.patch('writing.source', id, { deleted_at: now() });
+  }
+
   // ---------------------------------------------- used by the sync engine
   /** A row from the server. A change of ours still waiting to be sent wins until the server decides. */
   async applyServerRow(table: StudyTable, row: Record<string, unknown>) {
@@ -693,6 +883,17 @@ export class StudyStore {
     await this.db.batch(stmts);
     this.store.localChange();
   }
+}
+
+/** Empty fields stored as null, the rest trimmed. */
+function cleanSource(input: SourceInput): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const f of SOURCE_FIELDS) {
+    const v = (input as unknown as Record<string, unknown>)[f];
+    out[f] = typeof v === 'string' ? v.trim() || null : (v ?? null);
+  }
+  out.title = (out.title as string | null) ?? 'Untitled';
+  return out;
 }
 
 /** The key after `last` in a series' order ("0001", "0002", …). */

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { DeviceCheck } from './DeviceCheck.tsx';
 import { ExportDialog } from './export/ExportDialog.tsx';
+import { onOpenInReader } from './reader/navigate.ts';
 import { ReaderPane } from './reader/ReaderPane.tsx';
 import { SyncBadge } from './SyncBadge.tsx';
 import { useSession } from './session.ts';
@@ -32,6 +33,15 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
     setTab(t);
     localStorage.setItem('rlw:tab', t);
   };
+  // Opening a citation's source shows the reader on a narrow screen.
+  useEffect(
+    () =>
+      onOpenInReader(() => {
+        setTab('read');
+        localStorage.setItem('rlw:tab', 'read');
+      }),
+    [],
+  );
   const layout = useDefaultLayout({
     id: 'workspace-wide',
     storage: localStorage,

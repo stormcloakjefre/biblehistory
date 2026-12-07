@@ -166,5 +166,45 @@ export const LOCAL_SCHEMA: string[] = [
    create index project_item_project on project_item (project_id, sort_key);
    create index project_item_document on project_item (document_id);
    delete from kv where key = 'pull_cursor';`,
+  // 5: citations, and the writer's own sources outside the library (2.1).
+  `create table source (
+     id              text primary key,
+     kind            text not null,
+     title           text not null,
+     author          text,
+     editor          text,
+     translator      text,
+     container_title text,
+     publisher       text,
+     place           text,
+     issued          text,
+     edition         text,
+     volume          text,
+     issue           text,
+     pages           text,
+     url             text,
+     accessed        text,
+     doi             text,
+     isbn            text,
+     note            text,
+     updated_at      text not null,
+     deleted_at      text
+   );
+   create table citation (
+     id           text primary key,
+     anchor_id    text,
+     source_id    text,
+     kind         text not null,
+     quoted_text  text,
+     lead_in      text,
+     comment      text,
+     locator      text,
+     verification text not null default 'unverified',
+     created_at   text,
+     updated_at   text not null,
+     deleted_at   text
+   );
+   create index citation_source on citation (source_id);
+   delete from kv where key = 'pull_cursor';`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;
