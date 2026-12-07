@@ -18,6 +18,7 @@ import { DocLinkNode, FlashBlock, openDocument, revealBlock } from './docLinks.t
 import { Footnotes } from './Footnotes.tsx';
 import { LinkDocument } from './LinkDocument.tsx';
 import { Present } from './Present.tsx';
+import { Suggestions } from './Suggestions.tsx';
 import { Versions } from './Versions.tsx';
 
 export const NOTE_KIND_LABELS: Record<string, string> = {
@@ -53,6 +54,7 @@ export function DocumentEditor({
   const meta = useStoreQuery(() => store.getDocument(id), [id]);
   const [body, setBody] = useState<Y.Doc | null>(null);
   const [versions, setVersions] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const projects = useStoreQuery(() => store.study.projects(), []) ?? [];
   const memberOf =
@@ -191,6 +193,15 @@ export function DocumentEditor({
         <button
           type="button"
           className="quiet"
+          aria-pressed={suggesting}
+          onClick={() => setSuggesting(!suggesting)}
+          title="Passages in the library related to what you are writing"
+        >
+          Sources
+        </button>
+        <button
+          type="button"
+          className="quiet"
           onClick={() => {
             if (window.confirm(`Delete “${meta.title || 'Untitled'}”?`)) {
               void store.updateMeta(id, { deleted_at: new Date().toISOString() });
@@ -201,6 +212,7 @@ export function DocumentEditor({
           Delete
         </button>
       </div>
+      {suggesting && <Suggestions docId={id} onClose={() => setSuggesting(false)} />}
       <TitleField id={id} title={meta.title} />
       <Body
         doc={body}

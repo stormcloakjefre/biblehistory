@@ -20,7 +20,7 @@ import {
 import type { Mark, ReadingPosition } from '../local/study.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
-import { Ask } from './Ask.tsx';
+import { Ask, runResearch } from './Ask.tsx';
 import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
@@ -523,6 +523,21 @@ export function ReaderPane() {
         >
           ›
         </button>
+        {sectionId && current && (
+          <button
+            type="button"
+            className="quiet"
+            onClick={() =>
+              runResearch(
+                { kind: 'summarize', section_id: sectionId },
+                `Summarise ${[edition?.abbreviation, names.get(sectionId) ?? current.label ?? current.title].filter(Boolean).join(' ')}`,
+              )
+            }
+            title="A summary of this section, from its own words (AI)"
+          >
+            Summarise
+          </button>
+        )}
         {editionId && (
           <button
             type="button"

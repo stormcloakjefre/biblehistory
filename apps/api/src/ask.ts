@@ -19,6 +19,7 @@
  * blocked until it may be tried again. Every call is metered in ai.usage.
  */
 import Anthropic from '@anthropic-ai/sdk';
+import { chunkPassages } from '@rlw/core';
 import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -252,12 +253,23 @@ async function retrieve(
       score: r.rank,
     }));
   }
+  return labelled(tx, found);
+}
+
+/** Sources with handles and a title saying where each one is. */
+async function labelled(
+  tx: Tx,
+  found: Omit<Retrieved, 'handle' | 'title'>[],
+  withAuthor = false,
+): Promise<Retrieved[]> {
   if (found.length === 0) return [];
   // Where each one is: the book and the first and last passage.
   const where = (
     await sql<{ id: string; label: string }>`
       select p.id,
-             concat_ws(' ', coalesce(e.abbreviation, e.title), coalesce(nullif(p.passage_key, ''), s.label, s.title)) as label
+             concat_ws(' ', case when ${withAuthor} then nullif(e.csl->'author'->0->>'literal', '') || ',' end,
+                       coalesce(e.abbreviation, e.title),
+                       coalesce(nullif(p.passage_key, ''), s.label, s.title)) as label
         from library.passage p
         join library.edition e on e.id = p.edition_id
         left join library.section s on s.id = p.section_id
@@ -271,6 +283,148 @@ async function retrieve(
     const b = label.get(f.end_passage_id) ?? '';
     return { ...f, handle: `P${i + 1}`, title: a === b || !b ? a : `${a} – ${b.split(' ').pop()}` };
   });
+}
+
+// ----------------------------------------------------------- research tools
+
+const Task = z.discriminatedUnion('kind', [
+  /** What the authors in the library say about a passage (4.4). */
+  z.object({ kind: z.literal('compare'), passage_id: z.uuid() }),
+  /** A summary of one section of a book (4.4). */
+  z.object({ kind: z.literal('summarize'), section_id: z.uuid() }),
+]);
+type Task = z.infer<typeof Task>;
+
+const TASKS = {
+  compare: `This is a comparison of authors. P1 is the passage under discussion; the other sources are what authors in the library say about it, each titled with its author and work. Say briefly what each author makes of the passage, grouped by author, then where they agree and where they differ. Do not attribute to an author anything their own source does not say. If the sources say little about the passage, say so.`,
+  summarize: `This is a summary of one section of a book, given in order as the sources. Summarise its argument or content faithfully in a short paragraph or a few points, in the order the section gives them, citing the sources. Do not add anything the section does not say.`,
+} as const;
+
+/** The longest section summarised at once: past this, its beginning. */
+const SUMMARY_CHARS = 14_000;
+const COMPARE_PER_EDITION = 2;
+
+/** The sources for a research tool, and the request it stands for. */
+async function taskSources(
+  tx: Tx,
+  embedder: Embedder | null,
+  task: Task,
+): Promise<{ question: string; sources: Retrieved[]; edition?: string } | null> {
+  if (task.kind === 'summarize') {
+    const sec = (
+      await sql<{ edition_id: string; label: string }>`
+        select s.edition_id,
+               concat_ws(' ', coalesce(e.abbreviation, e.title), coalesce(s.label, s.title)) as label
+          from library.section s join library.edition e on e.id = s.edition_id
+         where s.id = ${task.section_id}`.execute(tx)
+    ).rows[0];
+    if (!sec) return null;
+    const passages = (
+      await sql<{ id: string; text: string; section_id: string | null; kind: string }>`
+        select id, text, section_id, kind from library.passage
+         where section_id = ${task.section_id} order by seq`.execute(tx)
+    ).rows;
+    const kept: typeof passages = [];
+    let total = 0;
+    for (const p of passages) {
+      total += p.text.length + 1;
+      if (kept.length > 0 && total > SUMMARY_CHARS) break;
+      kept.push(p);
+    }
+    const chunks = chunkPassages(kept, { target: 1400, max: 2000 });
+    const sources = await labelled(
+      tx,
+      chunks.map((c) => ({
+        edition_id: sec.edition_id,
+        start_passage_id: c.start,
+        end_passage_id: c.end,
+        text: c.text,
+        score: 1,
+      })),
+    );
+    const partial = kept.length < passages.length ? ' (its first part)' : '';
+    return {
+      question: `Summarise ${sec.label.trim()}${partial}.`,
+      sources,
+      edition: sec.edition_id,
+    };
+  }
+  const p = (
+    await sql<{
+      id: string;
+      edition_id: string;
+      text: string;
+      canon: string | null;
+      scripture: boolean;
+    }>`
+      select p.id, p.edition_id, p.text, p.canon_range::text as canon, w.kind = 'scripture' as scripture
+        from library.passage p
+        join library.edition e on e.id = p.edition_id join library.work w on w.id = e.work_id
+       where p.id = ${task.passage_id}`.execute(tx)
+  ).rows[0];
+  if (!p) return null;
+  type Found = Omit<Retrieved, 'handle' | 'title'>;
+  const found: Found[] = [];
+  const perEdition = new Map<string, number>();
+  const take = (f: Found) => {
+    const n = perEdition.get(f.edition_id) ?? 0;
+    if (f.edition_id === p.edition_id || n >= COMPARE_PER_EDITION || found.length >= SOURCES)
+      return;
+    if (found.some((x) => x.start_passage_id === f.start_passage_id)) return;
+    perEdition.set(f.edition_id, n + 1);
+    found.push(f);
+  };
+  // Passages elsewhere tied to the same verses (commentary on them), then
+  // passages near it in meaning, in books other than Scripture.
+  if (p.canon)
+    for (const r of (
+      await sql<{ id: string; edition_id: string; text: string }>`
+        select q.id, q.edition_id, q.text
+          from library.passage q
+          join library.edition e on e.id = q.edition_id join library.work w on w.id = e.work_id
+         where e.status = 'ready' and w.kind <> 'scripture'
+           and q.canon_range && ${p.canon}::int4range
+         order by length(q.text) desc limit 40`.execute(tx)
+    ).rows)
+      take({
+        edition_id: r.edition_id,
+        start_passage_id: r.id,
+        end_passage_id: r.id,
+        text: r.text,
+        score: 1,
+      });
+  if (embedder)
+    for (const h of await semanticHits(tx, embedder, p.text, { limit: 60 })) {
+      const scripture = (
+        await sql<{ s: boolean }>`
+          select w.kind = 'scripture' as s from library.edition e
+            join library.work w on w.id = e.work_id where e.id = ${h.edition_id}`.execute(tx)
+      ).rows[0]?.s;
+      if (!scripture)
+        take({
+          edition_id: h.edition_id,
+          start_passage_id: h.start_passage_id,
+          end_passage_id: h.end_passage_id,
+          text: h.text,
+          score: h.similarity,
+        });
+    }
+  const target = await labelled(tx, [
+    {
+      edition_id: p.edition_id,
+      start_passage_id: p.id,
+      end_passage_id: p.id,
+      text: p.text,
+      score: 1,
+    },
+  ]);
+  const others = (await labelled(tx, found, true)).map((s, i) => ({ ...s, handle: `P${i + 2}` }));
+  const label = target[0]?.title ?? 'this passage';
+  return {
+    question: `What do the authors in my library say about ${label}?`,
+    // Only the passage itself is nothing to compare.
+    sources: others.length ? [...target, ...others] : [],
+  };
 }
 
 // ------------------------------------------------------------ verification
@@ -423,7 +577,9 @@ async function anchorFor(tx: Tx, userId: string, c: Checked): Promise<string> {
 // ----------------------------------------------------------------- routes
 
 const Ask = z.object({
-  question: z.string().trim().min(3).max(2000),
+  question: z.string().trim().min(3).max(2000).optional(),
+  /** A research tool (4.4) instead of a free question. */
+  task: Task.optional(),
   conversation_id: z.uuid().optional(),
   /** Only this book. */
   edition: z.uuid().optional(),
@@ -474,6 +630,7 @@ export function registerAsk(
     const body = Ask.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: 'invalid' });
     const q = body.data;
+    if (!q.question && !q.task) return reply.code(400).send({ error: 'invalid' });
     if (!configured())
       return reply.code(503).send({
         error: 'not_configured',
@@ -499,10 +656,14 @@ export function registerAsk(
                order by created_at`.execute(tx)
           ).rows
         : [];
-      const sources = await retrieve(tx, embedder, q.question, q.edition);
+      const t = q.task ? await taskSources(tx, embedder, q.task) : null;
+      if (q.task && !t) return null;
+      const question = t?.question ?? (q.question as string);
+      const system = q.task ? `${SYSTEM}\n\n${TASKS[q.task.kind]}` : SYSTEM;
+      const sources = t ? t.sources : await retrieve(tx, embedder, question, q.edition);
       const input =
-        estimate(SYSTEM) +
-        estimate(q.question) +
+        estimate(system) +
+        estimate(question) +
         history.reduce((n, m) => n + estimate(m.content), 0) +
         sources.reduce((n, s) => n + estimate(s.text) + 10, 0);
       const routes = (
@@ -522,16 +683,21 @@ export function registerAsk(
             tx,
           )
         ).rows[0]?.a ?? false;
-      return { history, sources, routes, input, askFirst };
+      return { history, sources, routes, input, askFirst, question, system };
     });
     if (!prep) return reply.code(404).send({ error: 'not_found' });
-    const { history, sources, routes, input, askFirst } = prep;
+    const { history, sources, routes, input, askFirst, question, system } = prep;
 
     let answer: AskResult | null = null;
     let used: (typeof routes)[number] | null = null;
     if (sources.length === 0) {
       answer = {
-        text: 'No passage in your library seems to bear on this question, so there is nothing to answer it from.',
+        text:
+          q.task?.kind === 'compare'
+            ? 'No other author in your library seems to discuss this passage, so there is nothing to compare.'
+            : q.task?.kind === 'summarize'
+              ? 'This section has no text to summarise.'
+              : 'No passage in your library seems to bear on this question, so there is nothing to answer it from.',
         evidence: [],
         inputTokens: 0,
         outputTokens: 0,
@@ -557,8 +723,8 @@ export function registerAsk(
             1e6,
         });
       const request: AskRequest = {
-        system: SYSTEM,
-        question: q.question,
+        system,
+        question,
         history,
         sources: sources.map(({ handle, title, text }) => ({ handle, title, text })),
         maxTokens: MAX_OUT,
@@ -609,18 +775,19 @@ export function registerAsk(
           (
             await sql<{ id: string }>`
               insert into ai.conversation (user_id, title)
-              values (core.current_user_id(), ${q.question.slice(0, 120)}) returning id`.execute(tx)
+              values (core.current_user_id(), ${question.slice(0, 120)}) returning id`.execute(tx)
           ).rows[0] as { id: string }
         ).id;
       await sql`insert into ai.message (conversation_id, role, content)
-                values (${conversationId}, 'user', ${q.question})`.execute(tx);
+                values (${conversationId}, 'user', ${question})`.execute(tx);
       const message = (
         await sql<{ id: string }>`
           insert into ai.message (conversation_id, role, content, provider, model, retrieval, created_at)
           values (${conversationId}, 'assistant', ${checked.text}, ${used?.id ?? null},
                   ${used?.model ?? null},
                   ${JSON.stringify({
-                    question: q.question,
+                    question,
+                    task: q.task ?? null,
                     edition: q.edition ?? null,
                     semantic: Boolean(embedder),
                     sources: sources.map((s) => ({
