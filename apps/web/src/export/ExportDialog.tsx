@@ -35,7 +35,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       const input = await gatherExport(store, editions, user.display_name);
       const files = buildArchiveFiles(input);
       const date = input.exportedAt.toISOString().slice(0, 10);
-      const folder = `Research Library export ${date}`;
+      const folder = `Scroll & Quill export ${date}`;
       saveFile(zipArchive(files, folder), `${folder}.zip`, 'application/zip');
       const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
       setDetail(

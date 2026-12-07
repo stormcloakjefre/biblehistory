@@ -11,15 +11,15 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Research Library',
-        short_name: 'Library',
-        description: 'Your research library and writing workspace.',
+        name: 'Scroll & Quill',
+        short_name: 'Scroll & Quill',
+        description: 'Read, research and write: your library and writing workspace.',
         start_url: '/',
         scope: '/',
         display: 'standalone',
         orientation: 'any',
-        background_color: '#f7f4ee',
-        theme_color: '#f7f4ee',
+        background_color: '#f3efe6',
+        theme_color: '#f3efe6',
         icons: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -32,7 +32,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,wasm,svg,png}'],
+        // Fonts are bundled, so the app looks the same with no connection.
+        globPatterns: ['**/*.{js,css,html,wasm,svg,png,woff2}'],
         // pdf.js draws original pages, which need a connection anyway (3.1).
         globIgnores: ['**/pdf-*.js', '**/pdf.worker*'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
