@@ -95,7 +95,7 @@ describe('personal uploads', () => {
   });
 
   it('rebuilds paragraphs from a PDF text layer, without running headers or page numbers', async () => {
-    const page = (n: number, body: { text: string; y: number; x?: number }[]) => ({
+    const page = (n: number, body: { text: string; y: number; size?: number; x?: number }[]) => ({
       lines: [
         { text: 'THE CONFESSIONS', y: 40, size: 9 },
         ...body,
