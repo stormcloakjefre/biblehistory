@@ -12,6 +12,9 @@ export type {
 export { storageKeyFor, store } from './storage.ts';
 export { parseThml } from './thml.ts';
 export {
+  buildOcrEdition,
+  NeedsOcr,
+  type OcrResult,
   type ParsedUpload,
   parseUpload,
   sniffFormat,

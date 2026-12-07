@@ -269,6 +269,7 @@ export interface LibraryExternalResource {
 }
 
 export interface LibraryIngestionRun {
+  claimed_by: string | null;
   edition_id: string;
   finished_at: Timestamp | null;
   id: Generated<string>;

@@ -47,6 +47,18 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Reads scanned uploads with text recognition (milestone 3.2).
+  worker:
+    build: { context: .., dockerfile: deploy/worker.Dockerfile }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://rlw_app:${RLW_APP_PASSWORD}@db:5432/rlw
+      STORAGE_DIR: /data/library
+    volumes:
+      - library_files:/data/library
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   # Not started with the stack: run on demand to import texts (docs/operations.md §7).
   importer:
     build: { context: .., dockerfile: deploy/importer.Dockerfile }

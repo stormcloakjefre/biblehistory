@@ -1174,7 +1174,7 @@ Built in four steps:
 | Step | Contents |
 |---|---|
 | 3.1 Page view | Line geometry recorded when a PDF is read; the original pages drawn with pdf.js, highlights laid over them |
-| 3.2 Scanned books | Python worker: OCRmyPDF + Tesseract on scans, page images, per-page and per-passage confidence, low-confidence text marked in the reader |
+| 3.2 Scanned books | Python worker: Tesseract on scans, per-page and per-passage confidence, low-confidence text marked in the reader |
 | 3.3 Checking text | Verification view (passage beside its page crop), text correction with history, re-anchoring of highlights and citations |
 | 3.4 Re-import and quality | Re-ingestion that keeps passage ids and annotations, ingestion quality dashboard |
 
@@ -1194,6 +1194,32 @@ before 3.1 have no geometry: the view says so and suggests uploading again.
 The Python worker is deferred to 3.2, where OCR needs it: born-digital PDFs
 are still read in TypeScript, and the same reader will read the text layer
 OCRmyPDF adds to a scan.
+
+*Built in 3.2 (scanned books):* an uploaded PDF with no text layer is no
+longer refused. It is marked `pdf_scanned` and its ingestion run waits as
+`queued` (migration 0013). The **ingestion worker** (`workers/ingest`,
+Python, its own container) claims it through `library.claim_ocr_job`, the
+one place that sees every user's queue, then acts as the upload's owner
+under the usual row-level security. It renders each page at 300 dpi with
+PyMuPDF, reads it with Tesseract 5 (English, Greek, Latin or Hebrew by the
+edition's language), and stores what it found as a content-addressed
+`ocr_output` file: every line in PDF points with its words' start positions
+and its confidence, each page's size, label and mean confidence, and the
+PDF's outline. It reports progress on the run and marks it `ocr_done`. The
+API claims finished runs (`library.claim_ocr_result`, every five seconds)
+and builds the passages with the same code that reads born-digital PDFs, so
+headings, paragraphs, running headers, page breaks and line geometry come
+out the same, and the page view works for scans. Passages are
+`ocr_unreviewed` with a confidence; pages record `text_origin = 'ocr'`,
+the engine and their mean confidence. The reader says the text was read by
+text recognition and not checked, and underlines passages below 90 %
+confidence; the shelf shows the queue and progress, then the overall
+confidence. A citation of such text starts as `needs_verification` (2.2).
+Confidence is a hint, not a check: the recogniser can be sure of a wrong
+word ("tree" for "free"), so 3.3's verification view is what makes a
+quotation safe. Not done here: image clean-up before recognition (deskew,
+despeckle, as OCRmyPDF does) and Kraken for polytonic Greek; both can be
+added in the worker without changing anything else.
 
 ### Phase 4: AI research
 Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence

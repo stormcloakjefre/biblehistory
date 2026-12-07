@@ -107,6 +107,10 @@ export interface Passage {
   canon_ref: string | null;
   /** Where its lines sit on the original pages (PDFs, 3.1). Only from the server. */
   geometry?: import('@rlw/core').LineBox[] | null;
+  /** 'ocr_unreviewed' for text recognition's unchecked text (3.2). */
+  text_status?: 'as_ingested' | 'ocr_unreviewed' | 'user_corrected' | 'verified';
+  /** Text recognition's confidence, 0–1. */
+  ocr_confidence?: number | null;
 }
 
 export const fetchEditions = () =>
@@ -241,7 +245,7 @@ export interface Upload {
   title: string;
   author: string | null;
   kind: string;
-  format: 'text' | 'html' | 'epub' | 'pdf_text';
+  format: 'text' | 'html' | 'epub' | 'pdf_text' | 'pdf_scanned';
   status: 'ingesting' | 'ready' | 'failed' | string;
   license_status: 'personal_copy' | 'public_domain' | 'open_license' | string;
   exclude_from_ai: boolean;
@@ -250,6 +254,13 @@ export interface Upload {
   created_at: string;
   passages: number;
   error: string | null;
+  /** A scan: waiting for, partway through, or finished with text recognition (3.2). */
+  ocr?: {
+    status: 'queued' | 'running' | 'ocr_done' | 'succeeded' | 'failed' | string;
+    done: number | null;
+    pages: number | null;
+    confidence: number | null;
+  } | null;
 }
 export interface Shelf {
   uploads: Upload[];

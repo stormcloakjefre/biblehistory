@@ -23,6 +23,7 @@ const KINDS: [string, string][] = [
 ];
 const FORMAT: Record<string, string> = {
   pdf_text: 'PDF',
+  pdf_scanned: 'Scanned PDF',
   epub: 'EPUB',
   html: 'HTML',
   text: 'Text',
@@ -172,9 +173,10 @@ export function Shelf({
         </button>
       </div>
       <p className="muted small">
-        Books and papers you upload for yourself: a PDF with selectable text, an EPUB, HTML or a
-        plain-text file. They are private to your account and open in the reader like the rest of
-        the library. Your own sermons and notes in Word go under Writing → Import instead.
+        Books and papers you upload for yourself: a PDF (a scan is read with text recognition), an
+        EPUB, HTML or a plain-text file. They are private to your account and open in the reader
+        like the rest of the library. Your own sermons and notes in Word go under Writing → Import
+        instead.
       </p>
       {error && <p className="reader-notice">{error}</p>}
 
@@ -360,7 +362,21 @@ export function Shelf({
                         {RIGHTS[u.license_status] ?? u.license_status}
                         {u.exclude_from_ai && ' · not sent to AI'}
                       </div>
-                      {u.status === 'ingesting' && <div className="small">Reading the file…</div>}
+                      {u.status === 'ingesting' && (
+                        <div className="small">
+                          {u.ocr?.status === 'queued'
+                            ? 'A scan: waiting for text recognition…'
+                            : u.ocr
+                              ? `Reading the scan with text recognition${u.ocr.pages ? `: ${u.ocr.done ?? 0} of ${u.ocr.pages} pages` : '…'}`
+                              : 'Reading the file…'}
+                        </div>
+                      )}
+                      {u.status === 'ready' && u.ocr?.confidence != null && (
+                        <div className="small muted">
+                          Read by text recognition, {Math.round(u.ocr.confidence * 100)}% confident
+                          overall. Uncertain passages are marked; check quotations against the page.
+                        </div>
+                      )}
                       {u.status === 'failed' && (
                         <div className="small shelf-failed">
                           Could not be read: {u.error ?? 'unknown problem'}

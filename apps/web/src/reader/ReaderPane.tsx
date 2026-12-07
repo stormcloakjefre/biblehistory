@@ -655,6 +655,13 @@ export function ReaderPane() {
               The library is empty. Import texts with the importer (see docs/operations.md).
             </p>
           )}
+          {content?.passages.some((p) => p.text_status === 'ocr_unreviewed') && (
+            <p className="reader-notice ocr-notice" role="note">
+              This text was read from a scan by text recognition and has not been checked. Uncertain
+              passages are underlined; check quotations against the page
+              {hasPages ? ' (Pages)' : ''}.
+            </p>
+          )}
           {content && edition && (
             <Passages
               {...content}
@@ -685,6 +692,11 @@ export function ReaderPane() {
     </section>
   );
 }
+
+/** Text recognition was unsure of this passage (3.2). */
+const doubtful = (p: Passage) =>
+  p.text_status === 'ocr_unreviewed' && (p.ocr_confidence ?? 1) < LOW_CONFIDENCE;
+const LOW_CONFIDENCE = 0.9;
 
 interface SearchState {
   query: string;
@@ -860,8 +872,11 @@ function Passages({
             {b.verses.map((v) => (
               <span
                 key={v.id}
-                className={
-                  v.passage_key === target || v.id === target ? 'passage target' : 'passage'
+                className={`${v.passage_key === target || v.id === target ? 'passage target' : 'passage'}${doubtful(v) ? ' ocr-doubt' : ''}`}
+                title={
+                  doubtful(v)
+                    ? `Read by text recognition with low confidence (${Math.round((v.ocr_confidence ?? 0) * 100)}%): check it against the page`
+                    : undefined
                 }
                 data-key={v.passage_key}
                 data-passage-id={v.id}
