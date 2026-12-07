@@ -531,6 +531,7 @@ export interface WritingDocumentRevision {
 
 export interface WritingProject {
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
   description: string | null;
   id: Generated<string>;
   kind: Generated<string>;
@@ -542,6 +543,7 @@ export interface WritingProject {
 
 export interface WritingProjectItem {
   bookmark_id: string | null;
+  deleted_at: Timestamp | null;
   document_id: string | null;
   edition_id: string | null;
   highlight_id: string | null;
@@ -551,6 +553,7 @@ export interface WritingProjectItem {
   project_id: string;
   role: Generated<string>;
   sort_key: string;
+  updated_at: Generated<Timestamp>;
   user_id: string;
 }
 
