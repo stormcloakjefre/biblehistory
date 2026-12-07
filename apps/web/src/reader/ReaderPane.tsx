@@ -25,6 +25,7 @@ import { Elsewhere } from './Elsewhere.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
+import { PageView } from './PageView.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
@@ -99,6 +100,8 @@ export function ReaderPane() {
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
   const [elsewhere, setElsewhere] = useState(false);
+  /** Showing the original pages of a PDF instead of the text (3.1). */
+  const [pagesOpen, setPagesOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; top: number } | null>(null);
   const { store } = useSession();
@@ -196,6 +199,8 @@ export function ReaderPane() {
       if (m.kind === 'bookmark') bookmarks.set(m.start_passage_id, m);
     return { highlights: out, bookmarks };
   }, [content, editionMarks]);
+  // An uploaded PDF can be shown as its pages.
+  const hasPages = Boolean(edition?.uploaded && content && Object.keys(content.pages).length > 0);
   const editingMark = editionMarks?.find((m) => m.id === editing?.id);
 
   // Bibles: pick a book, then a chapter. Other works: one list of sections.
@@ -546,6 +551,17 @@ export function ReaderPane() {
         >
           Elsewhere
         </button>
+        {hasPages && (
+          <button
+            type="button"
+            className="quiet"
+            aria-pressed={pagesOpen}
+            onClick={() => setPagesOpen(!pagesOpen)}
+            title="The pages of the original file, with your highlights"
+          >
+            Pages
+          </button>
+        )}
         <button
           type="button"
           className="quiet"
@@ -601,6 +617,18 @@ export function ReaderPane() {
         />
       ) : elsewhere ? (
         <Elsewhere onClose={() => setElsewhere(false)} />
+      ) : pagesOpen && hasPages && editionId && sectionId && !results ? (
+        <div className="reader-text">
+          <PageView
+            editionId={editionId}
+            sectionId={sectionId}
+            highlights={painted.highlights}
+            onOpenPassage={(pid) => {
+              setPagesOpen(false);
+              go({ edition: editionId, section: { [editionId]: sectionId } }, pid);
+            }}
+          />
+        </div>
       ) : results ? (
         <SearchResults
           state={results}

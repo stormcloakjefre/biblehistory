@@ -2,7 +2,13 @@ export { CATALOGUE, type CatalogueEntry, catalogueEntry } from './catalogue.ts';
 export { type Fetched, fetchEntry } from './fetch.ts';
 export { EXTERNAL_RESOURCES, type ExternalResource, loadExternalResources } from './links.ts';
 export { type LoadResult, loadEdition, PIPELINE_VERSION } from './load.ts';
-export type { ImportedEdition, ImportedPassage, ImportedSection, Span } from './model.ts';
+export type {
+  ImportedEdition,
+  ImportedPassage,
+  ImportedSection,
+  LineBox,
+  Span,
+} from './model.ts';
 export { storageKeyFor, store } from './storage.ts';
 export { parseThml } from './thml.ts';
 export {

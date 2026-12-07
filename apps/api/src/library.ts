@@ -65,7 +65,7 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
         const passages = (
           await sql<Record<string, unknown>>`
             select p.id, p.passage_key, p.kind, p.text, p.markup, p.text_version,
-                   p.page_start, p.page_end, p.page_breaks, p.canon_ref
+                   p.page_start, p.page_end, p.page_breaks, p.canon_ref, p.geometry
               from library.passage p
              where p.edition_id = ${params.id} and p.section_id = ${params.sectionId}
              order by p.seq`.execute(tx)
@@ -75,19 +75,27 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
           for (const i of [p.page_start, p.page_end]) if (typeof i === 'number') pageIdx.add(i);
           for (const b of p.page_breaks as { page_index: number }[]) pageIdx.add(b.page_index);
         }
-        const pages =
+        const rows =
           pageIdx.size === 0
-            ? {}
-            : Object.fromEntries(
-                (
-                  await sql<{ page_index: number; page_label: string | null }>`
-                    select page_index, page_label from library.page
-                     where edition_id = ${params.id} and page_index = any(${[...pageIdx]}::int[])`.execute(
-                    tx,
-                  )
-                ).rows.map((r) => [r.page_index, r.page_label]),
-              );
-        return { passages, pages };
+            ? []
+            : (
+                await sql<{
+                  page_index: number;
+                  page_label: string | null;
+                  width: number | null;
+                  height: number | null;
+                }>`
+                  select page_index, page_label, width, height from library.page
+                   where edition_id = ${params.id} and page_index = any(${[...pageIdx]}::int[])`.execute(
+                  tx,
+                )
+              ).rows;
+        const pages = Object.fromEntries(rows.map((r) => [r.page_index, r.page_label]));
+        // Page sizes in PDF points, for drawing on the original pages (3.1).
+        const page_sizes = Object.fromEntries(
+          rows.flatMap((r) => (r.width && r.height ? [[r.page_index, [r.width, r.height]]] : [])),
+        );
+        return { passages, pages, page_sizes };
       });
     },
   );

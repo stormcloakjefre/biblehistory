@@ -2,6 +2,7 @@ export * from './anchor.ts';
 export * from './bible.ts';
 export * from './books.ts';
 export * from './citation.ts';
+export * from './geometry.ts';
 export * from './links.ts';
 export * from './markdown.ts';
 export * from './quotation.ts';

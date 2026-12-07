@@ -1,45 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { makePdf } from './test-pdf.ts';
 import { parseUpload, sniffFormat, UploadError } from './upload.ts';
-
-/** A small PDF with real text: Helvetica, one text line per entry, US Letter. */
-export function makePdf(
-  pages: { lines: { text: string; y: number; size?: number; x?: number }[] }[],
-) {
-  const objs: string[] = [];
-  const add = (s: string) => objs.push(s) - 1 + 1;
-  const catalog = add('');
-  const pagesObj = add('');
-  const font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  const kids: number[] = [];
-  for (const p of pages) {
-    const ops = p.lines
-      .map(
-        (l) =>
-          `BT /F1 ${l.size ?? 11} Tf ${l.x ?? 72} ${792 - l.y} Td (${l.text.replace(/([()\\])/g, '\\$1')}) Tj ET`,
-      )
-      .join('\n');
-    const content = add(`<< /Length ${ops.length} >>\nstream\n${ops}\nendstream`);
-    kids.push(
-      add(
-        `<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`,
-      ),
-    );
-  }
-  objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
-  objs[pagesObj - 1] =
-    `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
-  let out = '%PDF-1.4\n';
-  const offsets: number[] = [];
-  for (const [i, o] of objs.entries()) {
-    offsets.push(out.length);
-    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-  }
-  const xref = out.length;
-  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
-  out += `trailer\n<< /Size ${objs.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return new TextEncoder().encode(out);
-}
 
 describe('personal uploads', () => {
   it('knows a file by its first bytes and name', () => {
@@ -143,6 +105,28 @@ describe('personal uploads', () => {
       },
     ]);
     expect(texts.some((t) => /CONFESSIONS|^\d+$/.test(t))).toBe(false);
+
+    // Where each line sits (3.1): one box per line, offsets into the passage text.
+    expect(r.pageSizes).toEqual([
+      [612, 792],
+      [612, 792],
+      [612, 792],
+    ]);
+    const boxes = across?.geometry ?? [];
+    expect(boxes.map((b) => [b.page_index, b.start, b.end])).toEqual([
+      [0, 0, 61],
+      [0, 61, 108],
+      [1, 109, 132],
+    ]);
+    // The hyphen is gone from the text, so the first line's range ends before "med".
+    const text = across?.text ?? '';
+    expect(text.slice(0, 61)).toBe('Thou movest us to delight in praising thee; for thou hast for');
+    expect(text.slice(109, 132)).toBe('till they rest in thee.');
+    const [x, y, , h] = boxes[0]?.bbox ?? [];
+    expect(x).toBe(72);
+    // Baseline at 196 from the top, 11-point type: the box covers it.
+    expect(y).toBeLessThan(196);
+    expect((y as number) + (h as number)).toBeGreaterThan(196);
   });
 
   it('refuses a PDF with no text layer', async () => {

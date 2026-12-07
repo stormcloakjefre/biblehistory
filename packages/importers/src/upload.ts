@@ -17,7 +17,7 @@
 import { codePointLength } from '@rlw/core';
 import { strFromU8, unzipSync } from 'fflate';
 import { parseGutenbergHtml } from './gutenberg.ts';
-import type { ImportedEdition, ImportedPassage, ImportedSection } from './model.ts';
+import type { ImportedEdition, ImportedPassage, ImportedSection, LineBox } from './model.ts';
 import { TextBuilder } from './text-builder.ts';
 
 export type UploadFormat = 'text' | 'html' | 'epub' | 'pdf_text';
@@ -184,6 +184,8 @@ interface Line {
   y: number;
   right: number;
   size: number;
+  /** Where runs of the text start: [code-point offset in `text`, x]. */
+  stops?: [number, number][];
 }
 interface PdfPage {
   lines: Line[];
@@ -276,16 +278,24 @@ function toLines(
     l.items.sort((a, b) => a.x - b.x);
     let text = '';
     let end = -Infinity;
+    const stops: [number, number][] = [];
     for (const it of l.items) {
       // A gap wider than a fraction of the font size is a space the PDF left out.
       if (text && !/\s$/.test(text) && !/^\s/.test(it.str) && it.x - end > it.size * 0.15)
         text += ' ';
-      text += it.str;
+      let str = it.str.replace(/\s+/g, ' ');
+      if (str.startsWith(' ') && (text === '' || text.endsWith(' '))) str = str.slice(1);
+      if (str) stops.push([codePointLength(text), it.x]);
+      text += str;
       end = it.x + it.w;
     }
-    l.text = text.replace(/\s+/g, ' ').trim();
+    // Only a trailing space can remain to trim (leading ones were never added).
+    l.text = text.trimEnd();
+    l.stops = stops.filter(([c]) => c < codePointLength(l.text));
     l.x = l.items[0]?.x ?? l.x;
     l.right = end;
+    // A run starting at the line's start adds nothing.
+    if (l.stops.length <= 1) delete l.stops;
     l.size = median(l.items.map((i) => i.size));
   }
   return lines
@@ -362,6 +372,7 @@ export function buildPdfEdition(
   const bodySize = median(body.flat().map((l) => l.size)) || 10;
   const out = empty();
   out.pages = pageLabels;
+  out.pageSizes = pages.map((p) => [round(p.width), round(p.height)]);
 
   // Sections: the outline, else parts of PAGES_PER_PART pages.
   const starts =
@@ -383,7 +394,11 @@ export function buildPdfEdition(
   for (const [i, s] of starts.entries()) out.sections.push(sectionOf(`s${i}`, s.title || null));
 
   /** The paragraph being built: its text, and where page breaks fall in it. */
-  let acc: { text: string; breaks: { offset: number; page_index: number }[] } | null = null;
+  let acc: {
+    text: string;
+    breaks: { offset: number; page_index: number }[];
+    boxes: LineBox[];
+  } | null = null;
   let kind: ImportedPassage['kind'] = 'paragraph';
   let startPage = 0;
   let lastPage = 0;
@@ -395,7 +410,17 @@ export function buildPdfEdition(
       const b = new TextBuilder();
       b.append(acc.text);
       count++;
-      pushPassage(out, b, section, `${section}.p${count}`, kind, startPage, lastPage, acc.breaks);
+      pushPassage(
+        out,
+        b,
+        section,
+        `${section}.p${count}`,
+        kind,
+        startPage,
+        lastPage,
+        acc.breaks,
+        acc.boxes,
+      );
     }
     acc = null;
     prev = null;
@@ -435,23 +460,35 @@ export function buildPdfEdition(
         newPara = true;
       if (newPara) {
         flush();
-        acc = { text: '', breaks: [] };
+        acc = { text: '', breaks: [], boxes: [] };
         kind = lineKind;
         startPage = pi;
       }
       const a = acc as unknown as {
         text: string;
         breaks: { offset: number; page_index: number }[];
+        boxes: LineBox[];
       };
       const line = l.text.normalize('NFC');
       if (/\p{L}-$/u.test(a.text) && /^\p{Ll}/u.test(line)) {
         a.text = a.text.slice(0, -1); // a word broken at the line's end, joined back
+        const last = a.boxes.at(-1);
+        if (last) last.end = Math.min(last.end, codePointLength(a.text));
       } else if (a.text !== '') {
         a.text += ' ';
       }
       if (a.text !== '' && li === 0 && pi !== startPage)
         a.breaks.push({ offset: codePointLength(a.text), page_index: pi });
+      const from = codePointLength(a.text);
       a.text += line;
+      // The line's box: from the baseline up most of a font size, down a little.
+      a.boxes.push({
+        page_index: pi,
+        start: from,
+        end: codePointLength(a.text),
+        bbox: [round(l.x), round(l.y - l.size * 0.85), round(l.right - l.x), round(l.size * 1.1)],
+        ...(l.stops ? { stops: l.stops.map(([c, x]) => [c, round(x)] as [number, number]) } : {}),
+      });
       lastPage = pi;
       prev = l;
     }
@@ -465,6 +502,8 @@ export function buildPdfEdition(
 }
 
 // ------------------------------------------------------------------ helpers
+const round = (n: number) => Math.round(n * 10) / 10;
+
 function empty(): ParsedUpload {
   return { sections: [], passages: [], pages: [], warnings: [], title: null, author: null };
 }
@@ -489,6 +528,7 @@ function pushPassage(
   pageStart: number | null,
   pageEnd: number | null,
   pageBreaks: { offset: number; page_index: number }[],
+  geometry?: LineBox[],
 ) {
   const { text, markup } = b.finish();
   if (text === '') return;
@@ -503,5 +543,6 @@ function pushPassage(
     pageStart,
     pageEnd,
     pageBreaks: pageBreaks.filter((x) => x.offset > 0 && x.offset < text.length),
+    ...(geometry?.length ? { geometry } : {}),
   });
 }

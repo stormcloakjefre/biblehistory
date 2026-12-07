@@ -1,3 +1,4 @@
+import type { LineBox } from '@rlw/core';
 /**
  * The neutral shape every importer produces, whatever the source format.
  * Offsets are Unicode code points over NFC text, as everywhere else.
@@ -33,12 +34,22 @@ export interface ImportedPassage {
   pageStart: number | null;
   pageEnd: number | null;
   pageBreaks: { offset: number; page_index: number }[];
+  /**
+   * Where the passage's lines sit on the page (PDFs, 3.1): for each line, the
+   * code-point range of the passage text it holds and its box in PDF points,
+   * from the page's top left: [x, y, width, height].
+   */
+  geometry?: LineBox[];
 }
+
+export type { LineBox } from '@rlw/core';
 
 export interface ImportedEdition {
   sections: ImportedSection[];
   passages: ImportedPassage[];
   /** Printed page labels in order ('i', 'iii', '1', ...), for page-cited sources. */
   pages: string[];
+  /** Each page's size in PDF points [width, height], when known (PDFs). */
+  pageSizes?: [number, number][];
   warnings: string[];
 }
