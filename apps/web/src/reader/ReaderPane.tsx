@@ -1,5 +1,5 @@
 import { anchorSegments, formatReference, parseReference } from '@rlw/core';
-import { CircleCheck, Download, Ellipsis, Info, ScanText } from 'lucide-react';
+import { CircleCheck, Download, Ellipsis, Info, ListCollapse, ScanText } from 'lucide-react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -23,7 +23,7 @@ import type { Mark, ReadingPosition } from '../local/study.ts';
 import { Menu, MenuItem } from '../Menu.tsx';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
-import { Ask } from './Ask.tsx';
+import { Ask, runResearch } from './Ask.tsx';
 import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
@@ -539,6 +539,21 @@ export function ReaderPane() {
                     }}
                   >
                     {checking ? 'Stop checking the text' : 'Check text'}
+                  </MenuItem>
+                )}
+                {sectionId && current && (
+                  <MenuItem
+                    icon={<ListCollapse size={16} />}
+                    hint="A summary of this section from its own words (AI)"
+                    onSelect={() => {
+                      close();
+                      runResearch(
+                        { kind: 'summarize', section_id: sectionId },
+                        `Summarise ${[edition?.abbreviation, names.get(sectionId) ?? current.label ?? current.title].filter(Boolean).join(' ')}`,
+                      );
+                    }}
+                  >
+                    Summarise this section
                   </MenuItem>
                 )}
                 {edition && (

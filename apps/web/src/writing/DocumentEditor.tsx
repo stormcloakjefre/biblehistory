@@ -11,6 +11,7 @@ import {
   Heading3,
   History,
   Italic,
+  LibraryBig,
   Link2,
   List,
   ListOrdered,
@@ -35,6 +36,7 @@ import { DocLinkNode, FlashBlock, openDocument, revealBlock } from './docLinks.t
 import { Footnotes } from './Footnotes.tsx';
 import { LinkDocument } from './LinkDocument.tsx';
 import { Present } from './Present.tsx';
+import { Suggestions } from './Suggestions.tsx';
 import { Versions } from './Versions.tsx';
 
 export const NOTE_KIND_LABELS: Record<string, string> = {
@@ -70,6 +72,7 @@ export function DocumentEditor({
   const meta = useStoreQuery(() => store.getDocument(id), [id]);
   const [body, setBody] = useState<Y.Doc | null>(null);
   const [versions, setVersions] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const projects = useStoreQuery(() => store.study.projects(), []) ?? [];
   const memberOf =
@@ -134,6 +137,16 @@ export function DocumentEditor({
         >
           <History size={18} aria-hidden="true" />
         </button>
+        <button
+          type="button"
+          className="quiet icon-button"
+          aria-label="Sources to consider"
+          title="Passages in the library related to what you are writing"
+          aria-pressed={suggesting}
+          onClick={() => setSuggesting(!suggesting)}
+        >
+          <LibraryBig size={18} aria-hidden="true" />
+        </button>
         <Menu
           label="More for this document"
           buttonClassName="quiet icon-button"
@@ -169,6 +182,7 @@ export function DocumentEditor({
           )}
         </Menu>
       </div>
+      {suggesting && <Suggestions docId={id} onClose={() => setSuggesting(false)} />}
       <TitleField id={id} title={meta.title} />
       <div className="doc-props" data-status={meta.status}>
         <select

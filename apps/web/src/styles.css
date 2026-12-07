@@ -3208,3 +3208,15 @@ button.link {
 .ask-confirm p {
   margin: 0 0 0.4rem;
 }
+
+/* Research tools (4.4). */
+.suggestions {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.5rem 0.7rem;
+  margin: 0.5rem 0;
+  font-family: var(--sans, system-ui);
+  font-size: 0.92rem;
+  max-height: 22rem;
+  overflow: auto;
+}

@@ -1346,6 +1346,22 @@ service cannot take a question the API answers 409 `confirm_paid` with the
 model and the most the answer could cost, and the panel asks before
 sending it again with `allow_paid`.
 
+*Built in 4.4 (research tools):* the research tools run through Ask's
+pipeline (`POST /api/ai/ask` with a `task` instead of a question), so they
+get the same routing, limits, evidence checks, anchors and Insert with AI
+provenance. **Compare authors** (from a selection in the reader) gives the
+passage as P1, then what other books say about it: passages tied to the
+same verses (`canon_range` overlap), then the nearest passages by meaning,
+outside Scripture, at most two per book; each titled with its author. The
+model is asked to say what each author makes of it and where they agree and
+differ, attributing nothing a source does not say. **Summarise** (reader
+toolbar) gives a section's own text in order, up to 14,000 characters (its
+beginning, saying so, when longer). **Sources** in the writing pane
+(`GET /api/ai/suggestions`, `apps/api/src/suggest.ts`) suggests passages
+related to the document's project, title and latest words, leaving out what
+the project already cites, at most three per book. It uses only the local
+embedding model, so it costs nothing and sends nothing anywhere.
+
 ### MVP acceptance criteria → where they are met
 
 | # | Criterion | Milestone |

@@ -476,6 +476,33 @@ export const askQuestion = (
     ...(conversationId ? { conversation_id: conversationId } : {}),
     ...(edition ? { edition } : {}),
   });
+/** A research tool (4.4): compare authors on a passage, or summarise a section. */
+export type ResearchTask =
+  | { kind: 'compare'; passage_id: string }
+  | { kind: 'summarize'; section_id: string };
+export const askTask = (task: ResearchTask, allowPaid = false) =>
+  request<{ conversation_id: string; message: AskMessage }>('POST', '/api/ai/ask', {
+    task,
+    allow_paid: allowPaid,
+  });
+export interface Suggestion {
+  passage_id: string;
+  end_passage_id: string;
+  edition_id: string;
+  section_id: string | null;
+  passage_key: string;
+  abbreviation: string | null;
+  edition_title: string;
+  author: string | null;
+  section_label: string | null;
+  similarity: number;
+  snippet: string;
+}
+export const fetchSuggestions = (documentId: string) =>
+  request<{ suggestions: Suggestion[]; reason?: string }>(
+    'GET',
+    `/api/ai/suggestions?document_id=${documentId}`,
+  );
 export const fetchConversations = () =>
   request<{ conversations: { id: string; title: string | null; updated_at: string | null }[] }>(
     'GET',

@@ -10,15 +10,30 @@ import {
   type AskMessage,
   type AskStatus,
   askQuestion,
+  askTask,
   fetchAskStatus,
   fetchConversation,
   fetchConversations,
+  type ResearchTask,
 } from '../api.ts';
 import { EmptyState } from '../EmptyState.tsx';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useActiveEditor } from '../writing/activeEditor.ts';
 import { AiUsage } from './AiUsage.tsx';
 import { openInReader } from './navigate.ts';
+import { setPanel } from './panels.ts';
+
+/**
+ * Research tools (4.4) run in the Ask panel: the reader asks for one, the
+ * panel opens and runs it. A request made before the panel is there waits.
+ */
+let pendingTask: { task: ResearchTask; label: string } | null = null;
+const taskBus = new EventTarget();
+export function runResearch(task: ResearchTask, label: string) {
+  pendingTask = { task, label };
+  setPanel('ask');
+  taskBus.dispatchEvent(new Event('task'));
+}
 
 const ERRORS: Record<string, string> = {
   not_configured: 'Ask is not set up on this server yet: no AI service key is configured.',
@@ -62,9 +77,28 @@ export function Ask({
     if (count) end.current?.scrollIntoView({ block: 'end' });
   }, [count]);
 
-  const submit = async (allowPaid = false) => {
-    const q = question.trim();
-    if (q.length < 3 || busy) return;
+  /** The research tool being run, kept for "Yes, answer" after a cost question. */
+  const [task, setTask] = useState<{ task: ResearchTask; label: string } | null>(null);
+  const submitRef = useRef<(allowPaid?: boolean, run?: typeof task) => Promise<void>>(
+    async () => {},
+  );
+  useEffect(() => {
+    const take = () => {
+      const t = pendingTask;
+      pendingTask = null;
+      if (!t) return;
+      // Each tool starts its own conversation.
+      setConversation(null);
+      setMessages([]);
+      void submitRef.current(false, t);
+    };
+    take();
+    taskBus.addEventListener('task', take);
+    return () => taskBus.removeEventListener('task', take);
+  }, []);
+  const submit = async (allowPaid = false, run = task) => {
+    const q = run ? run.label : question.trim();
+    if ((!run && q.length < 3) || busy) return;
     setBusy(true);
     setError(null);
     setConfirm(null);
@@ -81,21 +115,25 @@ export function Ask({
       },
     ]);
     try {
-      const r = await askQuestion(
-        q,
-        conversation ?? undefined,
-        scope === 'edition' ? editionId : undefined,
-        allowPaid,
-      );
+      const r = run
+        ? await askTask(run.task, allowPaid)
+        : await askQuestion(
+            q,
+            conversation ?? undefined,
+            scope === 'edition' ? editionId : undefined,
+            allowPaid,
+          );
       setConversation(r.conversation_id);
       setMessages((m) => [...m, r.message]);
-      setQuestion('');
+      setTask(null);
+      if (!run) setQuestion('');
       fetchAskStatus()
         .then(setStatus)
         .catch(() => {});
     } catch (err) {
       setMessages((m) => m.slice(0, -1));
       if (err instanceof ApiError && err.code === 'confirm_paid') {
+        setTask(run);
         setConfirm({
           model: String(err.data.model ?? 'the paid model'),
           estimate: Number(err.data.estimate_usd ?? 0),
@@ -111,6 +149,8 @@ export function Ask({
       setBusy(false);
     }
   };
+
+  submitRef.current = submit;
 
   const open = async (id: string) => {
     setError(null);
@@ -222,7 +262,14 @@ export function Ask({
           <button type="button" onClick={() => void submit(true)}>
             Yes, answer
           </button>{' '}
-          <button type="button" className="quiet" onClick={() => setConfirm(null)}>
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setConfirm(null);
+              setTask(null);
+            }}
+          >
             Not now
           </button>
         </div>
