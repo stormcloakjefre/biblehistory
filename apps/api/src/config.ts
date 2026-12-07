@@ -10,6 +10,10 @@ const Env = z.object({
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   /** Where original files are kept (the library volume). Uploads are off without it. */
   STORAGE_DIR: z.string().min(1).optional(),
+  /** Semantic search with the local embedding model (4.1): 'on' (default) or 'off'. */
+  EMBEDDINGS: z.enum(['on', 'off']).default('on'),
+  /** Where the embedding model is downloaded to and kept. */
+  MODEL_DIR: z.string().min(1).optional(),
 });
 
 export interface Config {
@@ -22,6 +26,11 @@ export interface Config {
   trustProxy: boolean;
   /** Absolute path of the file store; null turns personal uploads off. */
   storageDir?: string | null;
+  /** Semantic search on (the model is loaded at the first search or indexing). */
+  embeddings?: boolean;
+  modelDir?: string | null;
+  /** Embed users' uploads in the background (on unless set false). */
+  indexUploads?: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -35,5 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secureCookies: appOrigin.startsWith('https://'),
     trustProxy: e.TRUST_PROXY === 'true',
     storageDir: e.STORAGE_DIR ? resolve(e.STORAGE_DIR) : null,
+    embeddings: e.EMBEDDINGS === 'on',
+    modelDir: e.MODEL_DIR ? resolve(e.MODEL_DIR) : null,
   };
 }

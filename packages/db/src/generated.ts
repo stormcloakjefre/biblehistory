@@ -33,6 +33,15 @@ export interface AiBudget {
   user_id: string;
 }
 
+export interface AiChunkState {
+  chunker_version: string;
+  chunks: number;
+  edition_id: string;
+  model_id: number;
+  text_version: number;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface AiConversation {
   created_at: Generated<Timestamp>;
   document_id: string | null;
@@ -592,6 +601,7 @@ export interface WritingSource {
 
 export interface DB {
   "ai.budget": AiBudget;
+  "ai.chunk_state": AiChunkState;
   "ai.conversation": AiConversation;
   "ai.document_chunk": AiDocumentChunk;
   "ai.document_chunk_embedding": AiDocumentChunkEmbedding;

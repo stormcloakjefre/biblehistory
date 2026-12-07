@@ -1,7 +1,12 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: { server: 'src/server.ts', admin: 'src/cli/admin.ts', migrate: 'src/cli/migrate.ts' },
+  entry: {
+    server: 'src/server.ts',
+    admin: 'src/cli/admin.ts',
+    migrate: 'src/cli/migrate.ts',
+    embed: 'src/cli/embed.ts',
+  },
   format: 'esm',
   platform: 'node',
   target: 'node22',

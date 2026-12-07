@@ -9,6 +9,7 @@ deploy/.env
 .DS_Store
 e2e-results
 .storage/
+.models/
 __pycache__/
 .pytest_cache/
 *.egg-info/

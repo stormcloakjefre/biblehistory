@@ -14,6 +14,7 @@ import {
 } from './auth.ts';
 import type { Config } from './config.ts';
 import { registerCorrections } from './corrections.ts';
+import { type Embedder, startIndexer } from './embeddings.ts';
 import { registerLibrary } from './library.ts';
 import { registerRevisions } from './revisions.ts';
 import { registerSync } from './sync.ts';
@@ -30,6 +31,8 @@ export interface AppOptions {
   db: Db;
   config: Config;
   logger?: boolean;
+  /** Semantic search (4.1); null or absent turns it off. */
+  embedder?: Embedder | null;
 }
 
 const LoginBody = z.object({
@@ -39,7 +42,7 @@ const LoginBody = z.object({
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export async function buildApp({ db, config, logger = true }: AppOptions) {
+export async function buildApp({ db, config, logger = true, embedder = null }: AppOptions) {
   const app = Fastify({
     logger: logger && { redact: ['req.headers.cookie', 'req.headers.authorization'] },
     trustProxy: config.trustProxy,
@@ -167,7 +170,11 @@ export async function buildApp({ db, config, logger = true }: AppOptions) {
 
   registerSync(app, db, requireUser);
   registerRevisions(app, db, requireUser);
-  registerLibrary(app, db, requireUser);
+  registerLibrary(app, db, requireUser, embedder);
+  if (embedder && config.indexUploads !== false) {
+    const stop = startIndexer(db, embedder, app.log);
+    app.addHook('onClose', async () => stop());
+  }
   registerCorrections(app, db, requireUser);
   registerUploads(app, db, requireUser, config.storageDir ?? null);
 

@@ -42,8 +42,12 @@ services:
       APP_ORIGIN: https://${DOMAIN:?set in deploy/.env}
       TRUST_PROXY: "true"
       STORAGE_DIR: /data/library
+      # The embedding model for semantic search (4.1), downloaded once (~130 MB).
+      # Embed the shared library once: docker compose exec api node dist/embed.js
+      MODEL_DIR: /data/models
     volumes:
       - library_files:/data/library
+      - models:/data/models
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -89,5 +93,7 @@ volumes:
   pgdata:
   # Original source files and terms snapshots, content-addressed (sha256/ab/cd/…).
   library_files:
+  # The embedding model (4.1).
+  models:
   caddy_data:
   caddy_config:

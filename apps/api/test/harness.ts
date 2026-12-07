@@ -11,6 +11,7 @@ import { createDb, type Db, migrate } from '@rlw/db';
 import pg from 'pg';
 import { buildApp } from '../src/app.ts';
 import { hashPassword } from '../src/auth.ts';
+import type { Embedder } from '../src/embeddings.ts';
 
 export const adminBase = process.env.TEST_DATABASE_ADMIN_URL;
 export const appPassword = process.env.TEST_APP_PASSWORD;
@@ -43,7 +44,7 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+export async function startHarness(opts: { embedder?: Embedder } = {}): Promise<Harness> {
   const dbName = `rlw_test_${randomBytes(4).toString('hex')}`;
   const server = new pg.Client({ connectionString: adminBase });
   await server.connect();
@@ -75,6 +76,7 @@ export async function startHarness(): Promise<Harness> {
   const app = await buildApp({
     db,
     logger: false,
+    embedder: opts.embedder ?? null,
     config: {
       databaseUrl: '',
       appOrigin: ORIGIN,
@@ -83,6 +85,8 @@ export async function startHarness(): Promise<Harness> {
       secureCookies: true,
       trustProxy: false,
       storageDir,
+      // Tests index uploads themselves (indexUploads), not on a timer.
+      indexUploads: false,
     },
   });
 

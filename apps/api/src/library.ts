@@ -13,13 +13,20 @@
  *   GET /api/library/manifest?ids=a,b                     content hashes of editions, for an export's manifest
  */
 import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
-import { type Db, sql, withUser } from '@rlw/db';
+import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { type Embedder, type SemanticHit, semanticHits } from './embeddings.ts';
 
 type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
-export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard) {
+export function registerLibrary(
+  app: FastifyInstance,
+  db: Db,
+  requireUser: Guard,
+  /** Semantic search (4.1); without it, search is by words only. */
+  embedder: Embedder | null = null,
+) {
   const uid = (req: FastifyRequest) => req.userId as string;
 
   app.get('/api/library/editions', { preHandler: requireUser }, async (req) =>
@@ -154,6 +161,8 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
         q: z.string().trim().min(1).max(200),
         edition: z.uuid().optional(),
         limit: z.coerce.number().int().min(1).max(100).default(50),
+        /** 'words' for full-text only; by default meaning too, when embeddings are on. */
+        mode: z.enum(['words', 'hybrid']).default('hybrid'),
       })
       .parse(req.query);
     return withUser(db, uid(req), async (tx) => {
@@ -202,7 +211,11 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
         hits.push(...rows);
       }
       hits.sort((a, b) => (b.rank as number) - (a.rank as number));
-      return { hits: hits.slice(0, q.limit), counts };
+      if (!embedder || q.mode === 'words') return { hits: hits.slice(0, q.limit), counts };
+      // Hybrid (4.1): passages found by meaning as well as by their words.
+      const meaning = await semanticHits(tx, embedder, q.q, { edition: q.edition, limit: 40 });
+      if (meaning.length === 0) return { hits: hits.slice(0, q.limit), counts };
+      return { hits: await fuse(tx, hits, meaning, q.limit, !q.edition), counts };
     });
   });
 
@@ -304,4 +317,127 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
       ).rows,
     })),
   );
+}
+
+/** Reciprocal-rank fusion constant: how much a top rank outweighs the next ones. */
+const RRF_K = 60;
+/** In a search of the whole library, at most this many hits from one edition. */
+const PER_EDITION = 8;
+/**
+ * Passages found by meaning but not by their words: at most this many, and
+ * only those within this much similarity of the best (the model's scores sit
+ * close together, so further down is mostly noise).
+ */
+const MEANING_ONLY = 10;
+const MEANING_MARGIN = 0.03;
+
+/**
+ * Words and meaning together (4.1): reciprocal-rank fusion of the full-text
+ * hits and the semantic chunks. A chunk counts for the full-text hits that
+ * fall inside it; a chunk with none is shown by its first passage, marked as
+ * found by meaning, with its own text as the snippet.
+ */
+async function fuse(
+  tx: Tx,
+  words: Record<string, unknown>[],
+  meaning: SemanticHit[],
+  limit: number,
+  diversify: boolean,
+): Promise<Record<string, unknown>[]> {
+  const score = new Map<string, number>();
+  const how = new Map<string, 'words' | 'meaning' | 'both'>();
+  const byId = new Map<string, Record<string, unknown>>();
+  words.forEach((h, i) => {
+    const id = h.id as string;
+    byId.set(id, h);
+    score.set(id, 1 / (RRF_K + i + 1));
+    how.set(id, 'words');
+  });
+  // The passages in each chunk, to see which word hits it covers.
+  const inside = (
+    await sql<{ chunk: string; id: string }>`
+      select c.id as chunk, p.id
+        from ai.library_chunk c
+        join library.passage s on s.id = c.start_passage_id
+        join library.passage e on e.id = c.end_passage_id
+        join library.passage p on p.edition_id = c.edition_id and p.seq between s.seq and e.seq
+       where c.id = any(${meaning.map((m) => m.chunk_id)}::uuid[])`.execute(tx)
+  ).rows;
+  const members = new Map<string, string[]>();
+  for (const r of inside) members.set(r.chunk, [...(members.get(r.chunk) ?? []), r.id]);
+  const snippets = new Map<string, string>();
+  /** A passage found by meaning stands for its chunk: where the chunk ends. */
+  const ends = new Map<string, string>();
+  const best = meaning[0]?.similarity ?? 0;
+  let alone = 0;
+  meaning.forEach((m, i) => {
+    const add = 1 / (RRF_K + i + 1);
+    const covered = (members.get(m.chunk_id) ?? []).filter((id) => byId.has(id));
+    if (covered.length > 0) {
+      for (const id of covered) {
+        score.set(id, (score.get(id) ?? 0) + add);
+        how.set(id, 'both');
+      }
+      return;
+    }
+    const id = m.start_passage_id;
+    // Found by meaning alone: only the few nearly as close as the best match.
+    if (!score.has(id) && (m.similarity < best - MEANING_MARGIN || alone >= MEANING_ONLY)) return;
+    if (!score.has(id)) alone++;
+    if (!score.has(id)) {
+      how.set(id, 'meaning');
+      ends.set(id, m.end_passage_id);
+      snippets.set(id, m.text.length > 260 ? `${m.text.slice(0, 260).trimEnd()}…` : m.text);
+    }
+    score.set(id, (score.get(id) ?? 0) + add);
+  });
+  // What the reader shows for passages found only by meaning.
+  const missing = [...score.keys()].filter((id) => !byId.has(id));
+  if (missing.length > 0) {
+    const rows = (
+      await sql<Record<string, unknown>>`
+        select p.id, p.edition_id, p.section_id, p.passage_key, p.kind,
+               e.abbreviation, e.title as edition_title,
+               coalesce(s.label, s.title) as section_label, s.canon_ref as section_ref,
+               par.label as parent_label
+          from library.passage p
+          join library.edition e on e.id = p.edition_id
+          left join library.section s on s.id = p.section_id
+          left join library.section par on par.id = s.parent_id
+         where p.id = any(${missing}::uuid[])`.execute(tx)
+    ).rows;
+    const endKeys = new Map(
+      (
+        await sql<{ id: string; passage_key: string }>`
+          select id, passage_key from library.passage
+           where id = any(${[...ends.values()]}::uuid[])`.execute(tx)
+      ).rows.map((r) => [r.id, r.passage_key]),
+    );
+    for (const r of rows) {
+      const end = ends.get(r.id as string);
+      byId.set(r.id as string, {
+        ...r,
+        snippet: snippets.get(r.id as string),
+        end_passage_key: end && end !== r.id ? (endKeys.get(end) ?? null) : null,
+      });
+    }
+  }
+  const ranked = [...score.entries()]
+    .filter(([id]) => byId.has(id))
+    .sort((a, b) => b[1] - a[1])
+    .map(
+      ([id, rrf]): Record<string, unknown> => ({ ...byId.get(id), rank: rrf, match: how.get(id) }),
+    );
+  if (!diversify) return ranked.slice(0, limit);
+  // One prolific edition does not drown the rest.
+  const per = new Map<string, number>();
+  const out: Record<string, unknown>[] = [];
+  for (const h of ranked) {
+    const n = per.get(h.edition_id as string) ?? 0;
+    if (n >= PER_EDITION) continue;
+    per.set(h.edition_id as string, n + 1);
+    out.push(h);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
