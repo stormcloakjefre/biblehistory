@@ -13,6 +13,7 @@ import {
   verifyPassword,
 } from './auth.ts';
 import type { Config } from './config.ts';
+import { registerCorrections } from './corrections.ts';
 import { registerLibrary } from './library.ts';
 import { registerRevisions } from './revisions.ts';
 import { registerSync } from './sync.ts';
@@ -167,6 +168,7 @@ export async function buildApp({ db, config, logger = true }: AppOptions) {
   registerSync(app, db, requireUser);
   registerRevisions(app, db, requireUser);
   registerLibrary(app, db, requireUser);
+  registerCorrections(app, db, requireUser);
   registerUploads(app, db, requireUser, config.storageDir ?? null);
 
   return app;

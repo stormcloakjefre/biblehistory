@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { type LineBox, linePages, offsetAt, rangeRects } from './geometry.ts';
+import {
+  type LineBox,
+  linePages,
+  offsetAt,
+  offsetMap,
+  rangeRects,
+  remapGeometry,
+} from './geometry.ts';
 
 const lines: LineBox[] = [
   { page_index: 3, start: 0, end: 10, bbox: [100, 50, 200, 12] },
@@ -67,5 +74,45 @@ describe('pages and points', () => {
     expect(offsetAt(lines, 3, 150, 70)).toBe(16);
     expect(offsetAt(lines, 3, 150, 200)).toBeNull();
     expect(offsetAt(lines, 4, 80, 45)).toBe(22);
+  });
+});
+
+describe('offsetMap and remapGeometry (3.3)', () => {
+  const before = 'Grace is tlie free favour of Cod.';
+  const after = 'Grace is the free favour of God.';
+  const map = offsetMap(before, after);
+
+  it('keeps offsets before a change and shifts those after it', () => {
+    expect(map(5)).toBe(5);
+    expect(map(before.indexOf('free'))).toBe(after.indexOf('free'));
+    expect(map(before.length)).toBe(after.length);
+    // Inside the changed stretch: stays inside the new one.
+    expect(map(11)).toBeLessThanOrEqual(after.indexOf(' free') + 1);
+  });
+
+  it('moves line boxes and their run stops with the text', () => {
+    const lines: LineBox[] = [
+      {
+        page_index: 0,
+        start: 0,
+        end: 18,
+        bbox: [10, 10, 100, 12],
+        stops: [
+          [0, 10],
+          [14, 80],
+        ],
+      },
+      { page_index: 0, start: 19, end: before.length, bbox: [10, 24, 100, 12] },
+    ];
+    const out = remapGeometry(lines, map);
+    expect(out[0]).toMatchObject({
+      start: 0,
+      end: 17,
+      stops: [
+        [0, 10],
+        [13, 80],
+      ],
+    });
+    expect(out[1]).toMatchObject({ start: 18, end: after.length });
   });
 });

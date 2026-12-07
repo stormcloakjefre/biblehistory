@@ -19,6 +19,7 @@ import {
 } from '../api.ts';
 import type { Mark, ReadingPosition } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
@@ -102,6 +103,10 @@ export function ReaderPane() {
   const [elsewhere, setElsewhere] = useState(false);
   /** Showing the original pages of a PDF instead of the text (3.1). */
   const [pagesOpen, setPagesOpen] = useState(false);
+  /** Checking the text against the pages (3.3); the passage to start at, if any. */
+  const [checking, setChecking] = useState<{ start: string | null } | null>(null);
+  /** Bumped after a correction, to load the section's text again. */
+  const [textReload, setTextReload] = useState(0);
   const [marksOpen, setMarksOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; top: number } | null>(null);
   const { store } = useSession();
@@ -212,10 +217,15 @@ export function ReaderPane() {
     [readable, currentBook],
   );
 
+  const shownSection = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: textReload loads the section again after a correction
   useEffect(() => {
     if (!editionId || !sectionId) return;
     let alive = true;
-    setContent(undefined);
+    // Reloading after a correction keeps the text shown until the new one comes.
+    const key = `${editionId}:${sectionId}`;
+    if (shownSection.current !== key) setContent(undefined);
+    shownSection.current = key;
     setError(null);
     // A reply for a section no longer shown is dropped.
     source.passages(editionId, sectionId).then(
@@ -225,7 +235,7 @@ export function ReaderPane() {
     return () => {
       alive = false;
     };
-  }, [editionId, sectionId, source]);
+  }, [editionId, sectionId, source, textReload]);
 
   // After a jump or a search hit, bring the passage into view and mark it.
   // Without one, return to where reading stopped in this section (any device).
@@ -556,10 +566,24 @@ export function ReaderPane() {
             type="button"
             className="quiet"
             aria-pressed={pagesOpen}
-            onClick={() => setPagesOpen(!pagesOpen)}
+            onClick={() => {
+              setPagesOpen(!pagesOpen);
+              setChecking(null);
+            }}
             title="The pages of the original file, with your highlights"
           >
             Pages
+          </button>
+        )}
+        {hasPages && edition?.uploaded && (
+          <button
+            type="button"
+            className="quiet"
+            aria-pressed={Boolean(checking)}
+            onClick={() => setChecking(checking ? null : { start: null })}
+            title="Check the text against the original pages, and correct it"
+          >
+            Check text
           </button>
         )}
         <button
@@ -617,6 +641,17 @@ export function ReaderPane() {
         />
       ) : elsewhere ? (
         <Elsewhere onClose={() => setElsewhere(false)} />
+      ) : checking && hasPages && editionId && sectionId && !results ? (
+        <div className="reader-text">
+          <CheckText
+            key={`${editionId}:${sectionId}`}
+            editionId={editionId}
+            sectionId={sectionId}
+            startAt={checking.start}
+            onChanged={() => setTextReload((n) => n + 1)}
+            onClose={() => setChecking(null)}
+          />
+        </div>
       ) : pagesOpen && hasPages && editionId && sectionId && !results ? (
         <div className="reader-text">
           <PageView
@@ -659,7 +694,7 @@ export function ReaderPane() {
             <p className="reader-notice ocr-notice" role="note">
               This text was read from a scan by text recognition and has not been checked. Uncertain
               passages are underlined; check quotations against the page
-              {hasPages ? ' (Pages)' : ''}.
+              {hasPages ? ' (Check text shows each passage beside its page)' : ''}.
             </p>
           )}
           {content && edition && (

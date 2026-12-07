@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { acceptAnchor } from '../api.ts';
 import type { Mark } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 
@@ -86,6 +87,7 @@ export function MarkEditor({
           ×
         </button>
       </div>
+      {mark.status === 'needs_review' && <ReviewMark mark={mark} onDone={onClose} />}
       {mark.kind === 'highlight' && (
         <fieldset className="swatches" aria-label="Colour">
           {styles?.map((s) => (
@@ -146,5 +148,36 @@ export function MarkEditor({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * A mark over words that were corrected since (3.3): keep it on the
+ * corrected words, or delete it. Shows what it was made on.
+ */
+function ReviewMark({ mark, onDone }: { mark: Mark; onDone: () => void }) {
+  const { store } = useSession();
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <fieldset className="mark-review" aria-label="The text under this mark changed">
+      <p>
+        Made on <q>{mark.exact}</q>; the text there has since been corrected.
+      </p>
+      <button
+        type="button"
+        onClick={() =>
+          acceptAnchor(mark.anchor_id).then(
+            () => {
+              store.localChange();
+              onDone();
+            },
+            () => setError('Needs a connection to the server.'),
+          )
+        }
+      >
+        Keep on the corrected words
+      </button>
+      {error && <span className="muted"> {error}</span>}
+    </fieldset>
   );
 }
