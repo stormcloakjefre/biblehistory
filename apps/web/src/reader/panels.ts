@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react';
  * is open; the sidebar, the phone's bottom bar and the reader itself all open
  * them through here.
  */
-export type ReaderPanel = 'ask' | 'marks' | 'downloads' | 'elsewhere' | 'shelf';
+export type ReaderPanel = 'library' | 'ask' | 'marks' | 'downloads' | 'elsewhere' | 'shelf';
 
 let current: ReaderPanel | null = null;
 const listeners = new Set<() => void>();

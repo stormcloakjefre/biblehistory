@@ -3,6 +3,7 @@ import {
   BookOpen,
   Download,
   Globe,
+  LibraryBig,
   type LucideIcon,
   MessageCircleQuestion,
   PanelLeftClose,
@@ -94,6 +95,13 @@ export function Sidebar({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => voi
   return (
     <nav className="sidebar" aria-label="Workspace" data-collapsed={collapsed || undefined}>
       <div className="side-group">
+        <Item
+          icon={LibraryBig}
+          label="Library"
+          hint="Every book in the library, as covers"
+          active={reading && panel === 'library'}
+          onClick={() => togglePanel('library')}
+        />
         <Item
           icon={BookOpen}
           label="Read"

@@ -1,4 +1,4 @@
-import { BookOpen, Columns2, Ellipsis, PenLine } from 'lucide-react';
+import { Bookmark, BookOpen, Columns2, Ellipsis, LibraryBig, PenLine } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { AccountMenu } from './AccountMenu.tsx';
@@ -166,6 +166,14 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
           <nav className="tabbar" aria-label="Workspace">
             <button
               type="button"
+              aria-pressed={tab === 'read' && panel === 'library'}
+              onClick={() => (tab === 'read' ? togglePanel('library') : setPanel('library'))}
+            >
+              <LibraryBig size={20} aria-hidden="true" />
+              Library
+            </button>
+            <button
+              type="button"
               aria-pressed={tab === 'read' && panel === null}
               onClick={() => {
                 setPanel(null);
@@ -179,17 +187,14 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
               <PenLine size={20} aria-hidden="true" />
               Write
             </button>
-            {STUDY_TOOLS.slice(0, 2).map(({ panel: p, label, icon: Icon }) => (
-              <button
-                key={p}
-                type="button"
-                aria-pressed={tab === 'read' && panel === p}
-                onClick={() => (tab === 'read' ? togglePanel(p) : setPanel(p))}
-              >
-                <Icon size={20} aria-hidden="true" />
-                {label}
-              </button>
-            ))}
+            <button
+              type="button"
+              aria-pressed={tab === 'read' && panel === 'marks'}
+              onClick={() => (tab === 'read' ? togglePanel('marks') : setPanel('marks'))}
+            >
+              <Bookmark size={20} aria-hidden="true" />
+              Marks
+            </button>
             <Menu
               label="More"
               className="tab-more"
@@ -203,19 +208,21 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
               }
             >
               {(close) =>
-                STUDY_TOOLS.slice(2).map(({ panel: p, label, hint, icon: Icon }) => (
-                  <MenuItem
-                    key={p}
-                    icon={<Icon size={16} />}
-                    hint={hint}
-                    onSelect={() => {
-                      close();
-                      setPanel(p);
-                    }}
-                  >
-                    {label}
-                  </MenuItem>
-                ))
+                STUDY_TOOLS.filter((t) => t.panel !== 'marks').map(
+                  ({ panel: p, label, hint, icon: Icon }) => (
+                    <MenuItem
+                      key={p}
+                      icon={<Icon size={16} />}
+                      hint={hint}
+                      onSelect={() => {
+                        close();
+                        setPanel(p);
+                      }}
+                    >
+                      {label}
+                    </MenuItem>
+                  ),
+                )
               }
             </Menu>
           </nav>
