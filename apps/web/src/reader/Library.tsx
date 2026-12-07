@@ -14,8 +14,10 @@ const SHELVES: Record<string, { tone: string; label: string }> = {
 };
 
 /**
- * The library as a shelf of covers, grouped by kind. The covers are drawn,
- * not images: title, author and a colour for the kind of work.
+ * The library as a shelf of covers, grouped by kind. A book whose source has
+ * a cover picture shows it; the rest have a drawn cover (title, author and a
+ * colour for the kind of work), which also shows while a picture loads, and
+ * stays if it cannot (offline, say).
  */
 export function Library({
   groups,
@@ -31,6 +33,8 @@ export function Library({
   onClose: () => void;
 }) {
   const [filter, setFilter] = useState('');
+  /** Covers that could not be loaded: these keep the drawn cover. */
+  const [noPicture, setNoPicture] = useState<Set<string>>(() => new Set());
   const needle = filter.trim().toLowerCase();
   // Uploads last on the shelf; in the edition list they come first.
   const ordered = [
@@ -86,6 +90,16 @@ export function Library({
                       <span className="cover-title">{coverTitle(e)}</span>
                       <span className="cover-rule" />
                       {e.author && <span className="cover-author">{e.author}</span>}
+                      {e.has_cover && !noPicture.has(e.id) && (
+                        <img
+                          className="cover-image"
+                          src={`/api/library/editions/${e.id}/cover`}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          onError={() => setNoPicture((s) => new Set(s).add(e.id))}
+                        />
+                      )}
                       {downloaded.has(e.id) && (
                         <span className="cover-offline" title="Downloaded for offline reading">
                           <Check size={12} strokeWidth={3} />

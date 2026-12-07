@@ -82,6 +82,8 @@ export interface Edition {
   author?: string | null;
   work_title: string;
   work_kind: string;
+  /** The source's own cover picture is kept (GET …/editions/:id/cover). */
+  has_cover?: boolean;
 }
 
 export interface Section {

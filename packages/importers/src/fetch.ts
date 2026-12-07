@@ -13,6 +13,37 @@ export interface Fetched {
   original: { bytes: Uint8Array; filename: string; mediaType: string };
   terms: { bytes: Uint8Array; filename: string; mediaType: string };
   edition: ImportedEdition;
+  /** The cover picture, when the source has one and it could be fetched. */
+  cover?: { bytes: Uint8Array; filename: string; mediaType: string } | null;
+}
+
+/** A cover is a nicety: a missing or unreadable one leaves the drawn cover. */
+export async function fetchCover(
+  entry: CatalogueEntry,
+  from?: string,
+  url = entry.coverUrl,
+): Promise<Fetched['cover']> {
+  if (!url) return null;
+  try {
+    // In a folder of downloads, a cover is kept as cover-<name>: the Archive's
+    // cover and its terms page would otherwise share a file name.
+    const bytes = from
+      ? new Uint8Array(await readFile(join(from, `cover-${basename(new URL(url).pathname)}`)))
+      : await get(url);
+    const mediaType = imageType(bytes);
+    if (!mediaType || bytes.length > 5_000_000) return null;
+    return { bytes, filename: basename(new URL(url).pathname), mediaType };
+  } catch {
+    return null;
+  }
+}
+
+/** JPEG, PNG or WebP, by the file's first bytes; anything else is not a cover. */
+function imageType(b: Uint8Array): string | null {
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (String.fromCharCode(...b.slice(8, 12)) === 'WEBP') return 'image/webp';
+  return null;
 }
 
 const USER_AGENT = 'research-library-importer/1.0';
@@ -30,6 +61,29 @@ async function get(url: string, from?: string): Promise<Uint8Array> {
 
 /** `from`: a folder already holding the downloaded files (same file names as the URLs). */
 export async function fetchEntry(entry: CatalogueEntry, from?: string): Promise<Fetched> {
+  const text = await fetchText(entry, from);
+  const url =
+    entry.format === 'gutenberg-html'
+      ? gutenbergCover(strFromU8(text.original.bytes), entry.sourceUrl)
+      : entry.coverUrl;
+  return { ...text, cover: await fetchCover(entry, from, url) };
+}
+
+/**
+ * The scanned cover a Project Gutenberg book carries in its own pages, if
+ * any. (Gutenberg's separate cover file is a generated placeholder when a
+ * book has none, so it is not used.)
+ */
+export function gutenbergCover(html: string, base: string): string | undefined {
+  for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+    const src = /\bsrc="([^"]+)"/i.exec(tag)?.[1];
+    if (src && /cover/i.test(`${src} ${/\balt="([^"]*)"/i.exec(tag)?.[1] ?? ''}`))
+      return new URL(src, base).href;
+  }
+  return undefined;
+}
+
+async function fetchText(entry: CatalogueEntry, from?: string): Promise<Fetched> {
   const bytes = await get(entry.sourceUrl, from);
   const filename = basename(new URL(entry.sourceUrl).pathname);
   if (entry.format === 'usfm-zip') {
