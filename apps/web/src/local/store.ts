@@ -243,6 +243,20 @@ export class Store {
     }
   }
 
+  /** A document's body as ProseMirror JSON (the open editor's copy if there is one). */
+  async bodyJson(id: string) {
+    const live = this.live.get(id);
+    if (live) return ydocToProseMirror(live.doc);
+    const doc = new Y.Doc();
+    try {
+      const state = await this.storedBody(id);
+      if (state) Y.applyUpdate(doc, state, REMOTE);
+      return ydocToProseMirror(doc);
+    } finally {
+      doc.destroy();
+    }
+  }
+
   private async storedBody(id: string): Promise<Uint8Array | null> {
     const [r] = await this.db.query<{ body: Uint8Array | null }>(
       'select body from document where id = ?',

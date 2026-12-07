@@ -4,6 +4,7 @@ import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/r
 import StarterKit from '@tiptap/starter-kit';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
+import { downloadMarkdown } from '../export/ExportDialog.tsx';
 import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../local/store.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 import { BlockIds } from './blockIds.ts';
@@ -133,6 +134,14 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
         <span className="spacer" />
         <button type="button" className="present-btn" onClick={() => setPresenting(true)}>
           Present
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          title="Download as Markdown"
+          onClick={() => void downloadMarkdown(store, id, meta.title)}
+        >
+          .md
         </button>
         <button
           type="button"
