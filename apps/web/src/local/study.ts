@@ -222,15 +222,34 @@ const SOURCE_FIELDS = COLUMNS['writing.source'].cols.filter(
   (c) => !['id', 'updated_at', 'deleted_at'].includes(c),
 );
 
-/** The six highlight colours. Their names are the user's to change ("Promise", "Christology"…). */
+/**
+ * The six highlight colours: earthy inks that sit on paper beside the green.
+ * Their names are the user's to change ("Promise", "Christology"…).
+ */
 export const DEFAULT_STYLES = [
-  { slot: 1, name: 'Yellow', color: '#f2c94c' },
-  { slot: 2, name: 'Green', color: '#6fcf97' },
-  { slot: 3, name: 'Blue', color: '#56ccf2' },
-  { slot: 4, name: 'Pink', color: '#f78fb3' },
-  { slot: 5, name: 'Purple', color: '#bb9af7' },
-  { slot: 6, name: 'Orange', color: '#f2994a' },
+  { slot: 1, name: 'Ochre', color: '#d9b25a' },
+  { slot: 2, name: 'Sage', color: '#8fb08a' },
+  { slot: 3, name: 'Slate', color: '#7f9cb5' },
+  { slot: 4, name: 'Rose', color: '#c98b8b' },
+  { slot: 5, name: 'Heather', color: '#a08bb5' },
+  { slot: 6, name: 'Terracotta', color: '#c9825a' },
 ];
+
+/**
+ * Accounts seeded before the Scroll & Quill palette hold the earlier bright
+ * colours. Colours cannot be edited, so each old default is shown as its new
+ * counterpart; the stored (and synced) value is left alone.
+ */
+const LEGACY_COLORS: Record<string, string> = {
+  '#f2c94c': '#d9b25a',
+  '#6fcf97': '#8fb08a',
+  '#56ccf2': '#7f9cb5',
+  '#f78fb3': '#c98b8b',
+  '#bb9af7': '#a08bb5',
+  '#f2994a': '#c9825a',
+};
+export const displayColor = <T extends string | null>(color: T): T =>
+  (color && (LEGACY_COLORS[color.toLowerCase()] ?? color)) as T;
 /** Default styles are dated long ago, so a rename on any device always wins over a fresh seed. */
 const SEED_TIME = '2000-01-01T00:00:00.000Z';
 
@@ -340,10 +359,11 @@ export class StudyStore {
   // ------------------------------------------------------------- reading
   async styles(): Promise<HighlightStyle[]> {
     await this.ensureStyles();
-    return this.db.query<HighlightStyle>(
+    const rows = await this.db.query<HighlightStyle>(
       `select id, name, color, meaning, sort_key from highlight_style
         where deleted_at is null order by sort_key, name`,
     );
+    return rows.map((s) => ({ ...s, color: displayColor(s.color) }));
   }
 
   async marks(filter: MarkFilter = {}): Promise<Mark[]> {
@@ -380,6 +400,7 @@ export class StudyStore {
     );
     return rows.map((r) => ({
       ...(r as unknown as Mark),
+      color: displayColor((r as unknown as Mark).color),
       tags: r.tags ? (r.tags as string).split('\u001f').sort() : [],
     }));
   }

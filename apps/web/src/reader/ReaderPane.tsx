@@ -181,7 +181,7 @@ export function ReaderPane() {
   const painted = useMemo(() => {
     const passages = content?.passages ?? [];
     const highlights = (editionMarks ?? []).filter((m) => m.kind === 'highlight');
-    const color = new Map(highlights.map((m) => [m.id, m.color ?? '#f2c94c']));
+    const color = new Map(highlights.map((m) => [m.id, m.color ?? '#d9b25a']));
     // Oldest first, so a newer highlight over an older one shows on top.
     const ordered = [...highlights].sort((a, b) => a.created_at.localeCompare(b.created_at));
     const segments = anchorSegments(
@@ -316,11 +316,25 @@ export function ReaderPane() {
     if (editionId && id) go({ section: { [editionId]: id } });
   };
 
+  /**
+   * The reader's tool panels share one place: opening one closes the others,
+   * and going somewhere from the reference box closes them all, so what was
+   * asked for is what shows.
+   */
+  const closePanels = () => {
+    setAskOpen(false);
+    setDownloadsOpen(false);
+    setMarksOpen(false);
+    setElsewhere(false);
+    setShelfOpen(false);
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const text = query.trim();
     if (!text || !editionId) return;
     setNotice(null);
+    closePanels();
     if (parseReference(text)) {
       try {
         const found = await source.locate(editionId, text);
@@ -523,10 +537,8 @@ export function ReaderPane() {
           className="quiet"
           aria-pressed={downloadsOpen}
           onClick={() => {
+            closePanels();
             setDownloadsOpen(!downloadsOpen);
-            setMarksOpen(false);
-            setElsewhere(false);
-            setShelfOpen(false);
           }}
           title="Download editions to read and search them without a connection"
         >
@@ -543,10 +555,8 @@ export function ReaderPane() {
           className="quiet"
           aria-pressed={marksOpen}
           onClick={() => {
+            closePanels();
             setMarksOpen(!marksOpen);
-            setElsewhere(false);
-            setDownloadsOpen(false);
-            setShelfOpen(false);
           }}
           title="Your highlights, bookmarks and where you stopped reading"
         >
@@ -557,6 +567,7 @@ export function ReaderPane() {
           className="quiet"
           aria-pressed={askOpen}
           onClick={() => {
+            closePanels();
             setAskOpen(!askOpen);
             setAskUsed(true);
           }}
@@ -569,10 +580,8 @@ export function ReaderPane() {
           className="quiet"
           aria-pressed={elsewhere}
           onClick={() => {
+            closePanels();
             setElsewhere(!elsewhere);
-            setMarksOpen(false);
-            setDownloadsOpen(false);
-            setShelfOpen(false);
           }}
           title="Authors and works the library links to but does not hold"
         >
@@ -608,10 +617,8 @@ export function ReaderPane() {
           className="quiet"
           aria-pressed={shelfOpen}
           onClick={() => {
+            closePanels();
             setShelfOpen(!shelfOpen);
-            setElsewhere(false);
-            setMarksOpen(false);
-            setDownloadsOpen(false);
           }}
           title="Books and papers you upload for yourself"
         >
