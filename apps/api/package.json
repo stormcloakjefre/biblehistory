@@ -18,14 +18,18 @@
     "@node-rs/argon2": "^2.2.2",
     "@rlw/core": "workspace:*",
     "@rlw/db": "workspace:*",
+    "@rlw/importers": "workspace:*",
     "fastify": "^5.12.8",
+    "fflate": "^0.8.3",
     "kysely": "^0.29.9",
+    "parse5": "^8.1.1",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
+    "saxes": "^6.0.0",
     "yjs": "^13.6.33",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@rlw/importers": "workspace:*",
     "@types/pg": "^8.23.1",
     "tsup": "^9.0.0"
   }

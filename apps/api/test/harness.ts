@@ -4,6 +4,9 @@
  * Needs TEST_DATABASE_ADMIN_URL and TEST_APP_PASSWORD (see .env.example).
  */
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createDb, type Db, migrate } from '@rlw/db';
 import pg from 'pg';
 import { buildApp } from '../src/app.ts';
@@ -34,6 +37,7 @@ export interface Harness {
   app: Awaited<ReturnType<typeof buildApp>>;
   ownerId: string;
   memberId: string;
+  storageDir: string;
   /** A session cookie ("rlw_session=...") for the given account. */
   signIn(who: { email: string; password: string }): Promise<string>;
   close(): Promise<void>;
@@ -66,6 +70,7 @@ export async function startHarness(): Promise<Harness> {
     ]);
   }
 
+  const storageDir = await mkdtemp(join(tmpdir(), 'rlw-files-'));
   const db = createDb(urlFor(dbName, { name: 'rlw_app', password: appPassword as string }));
   const app = await buildApp({
     db,
@@ -77,6 +82,7 @@ export async function startHarness(): Promise<Harness> {
       host: '127.0.0.1',
       secureCookies: true,
       trustProxy: false,
+      storageDir,
     },
   });
 
@@ -87,6 +93,7 @@ export async function startHarness(): Promise<Harness> {
     app,
     ownerId: ids.owner as string,
     memberId: ids.member as string,
+    storageDir,
     async signIn(who) {
       const res = await app.inject({ method: 'POST', url: '/api/auth/login', payload: who });
       if (res.statusCode !== 200) throw new Error(`sign-in failed: ${res.statusCode}`);
@@ -101,6 +108,7 @@ export async function startHarness(): Promise<Harness> {
       await s.connect();
       await s.query(`drop database if exists ${dbName} with (force)`);
       await s.end();
+      await rm(storageDir, { recursive: true, force: true });
     },
   };
 }

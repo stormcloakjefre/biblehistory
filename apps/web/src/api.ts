@@ -70,6 +70,9 @@ export interface Edition {
   text_locked: boolean;
   source_url: string | null;
   private: boolean;
+  /** One of your own uploads (your private shelf). */
+  uploaded?: boolean;
+  author?: string | null;
   work_title: string;
   work_kind: string;
 }
@@ -215,3 +218,99 @@ export const fetchPackageVersions = (ids: string[]) =>
     'GET',
     `/api/library/package-versions?ids=${ids.join(',')}`,
   ).then((r) => r.versions);
+
+// ------------------------------------------------------- personal uploads
+
+export interface Upload {
+  id: string;
+  title: string;
+  author: string | null;
+  kind: string;
+  format: 'text' | 'html' | 'epub' | 'pdf_text';
+  status: 'ingesting' | 'ready' | 'failed' | string;
+  license_status: 'personal_copy' | 'public_domain' | 'open_license' | string;
+  exclude_from_ai: boolean;
+  bytes: number;
+  filename: string | null;
+  created_at: string;
+  passages: number;
+  error: string | null;
+}
+export interface Shelf {
+  uploads: Upload[];
+  used: number;
+  quota: number;
+}
+
+export interface UploadDetails {
+  title?: string;
+  author?: string;
+  kind: string;
+  language: 'en' | 'other';
+  rights: 'personal_copy' | 'public_domain' | 'open_license';
+  basis?: string;
+  license_name?: string;
+  license_url?: string;
+  attribution?: string;
+  exclude_ai: boolean;
+}
+
+export function fetchShelf(): Promise<Shelf> {
+  return request('GET', '/api/uploads');
+}
+
+export function updateUpload(
+  id: string,
+  patch: { title?: string; author?: string | null; kind?: string; exclude_from_ai?: boolean },
+): Promise<void> {
+  return request('PATCH', `/api/uploads/${id}`, patch);
+}
+
+export function deleteUpload(id: string): Promise<void> {
+  return request('DELETE', `/api/uploads/${id}`);
+}
+
+/**
+ * Send a file to your shelf, reporting progress (0–1). Resolves with the new
+ * upload's id; rejects with ApiError (409 already_uploaded carries the id in
+ * `existing`) or NetworkError.
+ */
+export function sendUpload(
+  file: File,
+  details: UploadDetails,
+  onProgress: (done: number) => void,
+): Promise<string> {
+  const params = new URLSearchParams({ filename: file.name });
+  for (const [k, v] of Object.entries(details))
+    if (v !== undefined && v !== '') params.set(k, String(v));
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/uploads?${params}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onerror = () => reject(new NetworkError('network'));
+    xhr.onload = () => {
+      let data: { id?: string; error?: string; message?: string } = {};
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {}
+      if (xhr.status === 202 && data.id) return resolve(data.id);
+      if (xhr.status >= 502 && xhr.status <= 504) return reject(new NetworkError('server'));
+      const err = new UploadFailed(xhr.status, data.error ?? 'error', data.message, data.id);
+      reject(err);
+    };
+    xhr.send(file);
+  });
+}
+
+export class UploadFailed extends ApiError {
+  constructor(
+    status: number,
+    code: string,
+    readonly detail?: string,
+    readonly existing?: string,
+  ) {
+    super(status, code);
+  }
+}
