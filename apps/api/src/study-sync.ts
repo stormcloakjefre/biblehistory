@@ -307,8 +307,11 @@ export async function applyStudyMutation(
          where c.updated_at <= excluded.updated_at
            and c.anchor_id is not distinct from excluded.anchor_id
            and c.source_id is not distinct from excluded.source_id
-        returning id`.execute(tx);
+        returning id, (xmax = 0) as inserted`.execute(tx);
       if (done.rows.length === 0) return current(tx, m.table, 'id', r.id);
+      // A body may have reached the server before this citation did (2.4).
+      if ((done.rows[0] as { inserted?: boolean }).inserted)
+        await sql`select writing.reindex_mentions(${r.id})`.execute(tx);
       // The check: only the server sets verified, from the source as it is now.
       // A library passage whose words have changed cannot be marked checked;
       // a checked source citation whose words or place changed needs checking again.

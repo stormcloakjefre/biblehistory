@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { useSession, useStoreQuery } from '../session.ts';
 import { CitationReview } from './CitationReview.tsx';
 import { DocumentEditor } from './DocumentEditor.tsx';
 import { DocumentList } from './DocumentList.tsx';
+import { onOpenDocument, setDocumentTitles } from './docLinks.ts';
 import { ImportWriting } from './ImportWriting.tsx';
 import { ProjectOutline } from './ProjectOutline.tsx';
 
@@ -12,6 +14,14 @@ export function WritingPane() {
   const [importing, setImporting] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
+  /** The block to show when a document was opened from a link. */
+  const [block, setBlock] = useState<{ id: string; block: string } | null>(null);
+  const { store } = useSession();
+  // Links show the current titles of the documents they point at.
+  const docs = useStoreQuery(() => store.listDocuments(), []);
+  useEffect(() => {
+    if (docs) setDocumentTitles(docs);
+  }, [docs]);
   useEffect(() => {
     if (openId) localStorage.setItem(OPEN_KEY, openId);
     else localStorage.removeItem(OPEN_KEY);
@@ -23,6 +33,16 @@ export function WritingPane() {
     setProjectId(null);
     setOpenId(id);
   };
+  // Links and backlinks open documents from inside the editor.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open only sets state
+  useEffect(
+    () =>
+      onOpenDocument((t) => {
+        setBlock(t.blockId ? { id: t.documentId, block: t.blockId } : null);
+        open(t.documentId);
+      }),
+    [],
+  );
 
   return (
     <section className="writing" aria-label="Notes and writing">
@@ -67,7 +87,12 @@ export function WritingPane() {
             }}
           />
         ) : openId ? (
-          <DocumentEditor key={openId} id={openId} onClose={() => setOpenId(null)} />
+          <DocumentEditor
+            key={openId}
+            id={openId}
+            block={block?.id === openId ? block.block : undefined}
+            onClose={() => setOpenId(null)}
+          />
         ) : (
           <div className="empty muted">
             Choose a note or document, start a new one, or import your own files.

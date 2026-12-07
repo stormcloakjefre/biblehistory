@@ -176,6 +176,30 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     );
     expect(await versions()).not.toBe(before);
   });
+
+  it('gives the content hash of an edition for an export manifest', async () => {
+    const editions = (await get('/api/library/editions', owner)).json().editions;
+    const tf = editions.find((e: { abbreviation: string }) => e.abbreviation === 'TF');
+    const manifest = async (cookie: string) =>
+      (await get(`/api/library/manifest?ids=${tf.id}`, cookie)).json().editions;
+    const [first] = await manifest(owner);
+    // sha256 over each passage's sha256, in reading order.
+    const { rows } = await h.admin.query(
+      'select text from library.passage where edition_id = $1 order by seq',
+      [tf.id],
+    );
+    const { createHash } = await import('node:crypto');
+    const expected = createHash('sha256')
+      .update(Buffer.concat(rows.map((r) => createHash('sha256').update(r.text).digest())))
+      .digest('hex');
+    expect(first).toMatchObject({ id: tf.id, content_hash: expected, passages: rows.length });
+    expect(await manifest(member)).toEqual([]);
+    await h.admin.query(
+      "update library.passage set text = text || ' ' where edition_id = $1 and seq = (select min(seq) from library.passage where edition_id = $1)",
+      [tf.id],
+    );
+    expect((await manifest(owner))[0].content_hash).not.toBe(expected);
+  });
 });
 
 describe.skipIf(!integrationEnabled)('reference jump and search (integration)', () => {

@@ -6,6 +6,7 @@ import { onOpenInReader } from './reader/navigate.ts';
 import { ReaderPane } from './reader/ReaderPane.tsx';
 import { SyncBadge } from './SyncBadge.tsx';
 import { useSession } from './session.ts';
+import { onOpenDocument } from './writing/docLinks.ts';
 import { WritingPane } from './writing/WritingPane.tsx';
 
 /** Side by side on a laptop or a landscape iPad; stacked on a narrow screen. */
@@ -39,6 +40,15 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
       onOpenInReader(() => {
         setTab('read');
         localStorage.setItem('rlw:tab', 'read');
+      }),
+    [],
+  );
+  // Opening a document from the reader ("cited in…") shows the writing pane.
+  useEffect(
+    () =>
+      onOpenDocument(() => {
+        setTab('write');
+        localStorage.setItem('rlw:tab', 'write');
       }),
     [],
   );

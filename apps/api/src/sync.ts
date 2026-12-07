@@ -213,8 +213,13 @@ async function applyDocumentUpsert(
              status = excluded.status, meta_updated_at = excluded.meta_updated_at,
              deleted_at = excluded.deleted_at, updated_at = now()
        where d.meta_updated_at <= excluded.meta_updated_at
-      returning id`.execute(tx);
-    if (applied.rows.length > 0) return { status: 'applied' };
+      returning id, (xmax = 0) as inserted`.execute(tx);
+    if (applied.rows.length > 0) {
+      // Bodies that link to this document may have arrived before it (2.4).
+      if ((applied.rows[0] as { inserted?: boolean }).inserted)
+        await sql`select writing.reindex_mentions(${row.id})`.execute(tx);
+      return { status: 'applied' };
+    }
     const current = await sql<{ row: Record<string, unknown> }>`
       select to_jsonb(d) - array['ydoc','content','content_text','tsv'] as row
         from writing.document d where id = ${row.id}`.execute(tx);
@@ -252,14 +257,16 @@ async function syncDocumentBody(
 
   let version = row.version;
   if (body.update) {
-    const before = Y.encodeStateVector(doc);
+    // A snapshot, not the state vector: an edit that only deletes text leaves
+    // the state vector as it was.
+    const before = Y.snapshot(doc);
     const concurrent = row.ydoc !== null && hasUnseenEdits(doc, clientSv);
     try {
       Y.applyUpdate(doc, fromBase64(body.update));
     } catch {
       return 'invalid_update';
     }
-    if (!Buffer.from(before).equals(Buffer.from(Y.encodeStateVector(doc)))) {
+    if (!Y.equalSnapshots(before, Y.snapshot(doc))) {
       if (concurrent) {
         // The device edited without seeing the latest text: keep a way back.
         await sql`insert into writing.document_revision
@@ -281,6 +288,8 @@ async function syncDocumentBody(
          where id = ${id}
         returning version`.execute(tx);
       version = updated.rows[0]?.version ?? version;
+      // What this document links to and cites, read from the body (2.4).
+      await sql`select writing.rebuild_document_index(${id})`.execute(tx);
     }
   }
   return { update: toBase64(Y.encodeStateAsUpdate(doc, clientSv)), version };

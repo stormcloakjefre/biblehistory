@@ -78,6 +78,7 @@ export function CiteSource({
   const { store } = useSession();
   const dialog = useRef<HTMLDialogElement>(null);
   const sources = useStoreQuery(() => store.study.sources(), []) ?? [];
+  const use = useStoreQuery(() => store.sourceUse(), []);
   const [sourceId, setSourceId] = useState<string | null>(citation?.source_id ?? null);
   const [form, setForm] = useState<SourceInput | null>(citation ? null : null);
   const [filter, setFilter] = useState('');
@@ -191,6 +192,15 @@ export function CiteSource({
                       onChange={() => setSourceId(s.id)}
                     />{' '}
                     {sourceLine(s)}
+                    {use?.get(s.id) && (
+                      <span className="muted cited-in" title={use.get(s.id)?.join('\n')}>
+                        {' '}
+                        · cited in{' '}
+                        {use.get(s.id)?.length === 1
+                          ? (use.get(s.id)?.[0] ?? '')
+                          : `${use.get(s.id)?.length} documents`}
+                      </span>
+                    )}
                   </label>
                 </li>
               ))}

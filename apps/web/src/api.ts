@@ -219,6 +219,17 @@ export const fetchPackageVersions = (ids: string[]) =>
     `/api/library/package-versions?ids=${ids.join(',')}`,
   ).then((r) => r.versions);
 
+export interface EditionHash {
+  id: string;
+  content_hash: string;
+  passages: number;
+  package_version: string;
+}
+export const fetchManifest = (ids: string[]) =>
+  request<{ editions: EditionHash[] }>('GET', `/api/library/manifest?ids=${ids.join(',')}`).then(
+    (r) => r.editions,
+  );
+
 // ------------------------------------------------------- personal uploads
 
 export interface Upload {

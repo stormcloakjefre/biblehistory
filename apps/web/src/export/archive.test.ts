@@ -5,6 +5,8 @@ import {
   buildArchiveFiles,
   compileProject,
   type ExportInput,
+  headingSlug,
+  relativePath,
   safeName,
   zipArchive,
 } from './archive.ts';
@@ -259,6 +261,100 @@ describe('export archive', () => {
     expect(md).toBe(
       '# Romans\n\n## Part One\n\n### One\n\nA.[^1]\n\n## Two\n\nB.[^2]\n\n[^1]: Note x.\n[^2]: Note y.\n',
     );
+  });
+
+  it('links documents to each other by relative path, and keeps their editor JSON', () => {
+    const base = input();
+    const loose = base.documents[2];
+    if (!loose) throw new Error('fixture');
+    loose.body = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'See ' },
+            { type: 'docLink', attrs: { documentId: 'd1', blockId: 'h9', label: 'Old name' } },
+            { type: 'text', text: ' and ' },
+            { type: 'docLink', attrs: { documentId: 'gone', blockId: '', label: 'Deleted one' } },
+          ],
+        },
+      ],
+    };
+    const d1 = base.documents[0];
+    if (!d1) throw new Error('fixture');
+    d1.body = {
+      type: 'doc',
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 2, blockId: 'h9' },
+          content: [{ type: 'text', text: 'Grace, Abounding!' }],
+        },
+      ],
+    };
+    const files = buildArchiveFiles(base);
+    expect(files.get('writing/Loose note.md')).toContain(
+      'See [Grace: part 1](Romans/02%20Grace%20part%201.md#grace-abounding) and Deleted one',
+    );
+    const json = JSON.parse(files.get('prosemirror/d3.json') ?? '');
+    expect(json).toMatchObject({ id: 'd3', title: 'Loose note', body: loose.body });
+  });
+
+  it('writes a manifest with edition and passage hashes', () => {
+    const base = input();
+    const d1 = base.documents[0];
+    if (!d1) throw new Error('fixture');
+    d1.body = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'citation', attrs: { citationId: 'c1' } }] },
+      ],
+    };
+    const cite = {
+      id: 'c1',
+      kind: 'quotation',
+      edition_id: 'e1',
+      label: 'John 11:35, KJV',
+      source_id: null,
+      verification: 'verified',
+      verified_at: t,
+    };
+    const unused = { ...cite, id: 'c2' };
+    const files = buildArchiveFiles({
+      ...base,
+      citations: [cite, unused] as unknown as ExportInput['citations'],
+      editionHashes: [{ id: 'e1', content_hash: 'abc', passages: 3, package_version: '3.3' }],
+      passageHashes: new Map([['c1', 'def']]),
+    });
+    const m = JSON.parse(files.get('manifest.json') ?? '');
+    expect(m.editions).toEqual([
+      {
+        id: 'e1',
+        title: 'King James Version',
+        abbreviation: 'KJV',
+        license_status: 'public_domain',
+        content_hash: 'abc',
+        passages: 3,
+        package_version: '3.3',
+      },
+    ]);
+    expect(m.citations).toEqual([
+      expect.objectContaining({ id: 'c1', documents: ['d1'], passage_hash: 'def' }),
+    ]);
+    expect(m.documents).toContainEqual(
+      expect.objectContaining({ id: 'd3', markdown: 'writing/Loose note.md' }),
+    );
+    // Exported offline: no edition hashes, and the README says so.
+    const offline = buildArchiveFiles(base);
+    expect(JSON.parse(offline.get('manifest.json') ?? '').editions[0].content_hash).toBeNull();
+    expect(offline.get('README.md')).toContain('Exported offline');
+  });
+
+  it('works out relative paths and heading ids', () => {
+    expect(relativePath('writing/A/x.md', 'writing/B/C/y.md')).toBe('../B/C/y.md');
+    expect(relativePath('writing/x.md', 'writing/y.md')).toBe('y.md');
+    expect(headingSlug('Grace, Abounding!  Now')).toBe('grace-abounding-now');
   });
 
   it('zips under one folder and makes safe names', () => {

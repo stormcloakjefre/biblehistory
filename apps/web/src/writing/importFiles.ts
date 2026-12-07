@@ -15,9 +15,10 @@ import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import type { DocumentKind, Status, Store } from '../local/store.ts';
 import { BlockIds } from './blockIds.ts';
 import { CitationNode } from './citationNode.ts';
+import { DocLinkNode } from './docLinks.ts';
 
 /** The editor's content rules, without the parts that need a live editor. */
-const EXTENSIONS = [StarterKit.configure({ undoRedo: false }), BlockIds, CitationNode];
+const EXTENSIONS = [StarterKit.configure({ undoRedo: false }), BlockIds, CitationNode, DocLinkNode];
 const schema = getSchema(EXTENSIONS);
 
 export const IMPORT_ACCEPT = '.docx,.doc,.md,.markdown,.txt,.text,.html,.htm';
