@@ -1,5 +1,7 @@
+import { Ellipsis, FilePlus, FileUp, ListChecks, Mic, Plus } from 'lucide-react';
 import { useState } from 'react';
 import type { DocumentKind } from '../local/store.ts';
+import { Menu, MenuItem } from '../Menu.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 import { buildOutline, flatten } from './outline.ts';
 
@@ -75,18 +77,63 @@ export function DocumentList({
   return (
     <nav className="doc-list" aria-label="Your writing">
       <div className="doc-list-actions">
-        <button type="button" onClick={() => void create('note')}>
-          New note
-        </button>
-        <button type="button" className="quiet" onClick={() => void create('sermon')}>
-          New sermon
-        </button>
-        <button type="button" className="quiet" onClick={onImport}>
-          Import…
-        </button>
-        <button type="button" className="quiet" onClick={onReview}>
-          Check citations
-        </button>
+        <Menu
+          label="New"
+          align="start"
+          buttonClassName="new-doc"
+          button={
+            <>
+              <Plus size={17} aria-hidden="true" />
+              New
+            </>
+          }
+        >
+          {(close) =>
+            (['note', 'sermon', 'article', 'essay', 'outline'] as const).map((k) => (
+              <MenuItem
+                key={k}
+                icon={k === 'sermon' ? <Mic size={16} /> : <FilePlus size={16} />}
+                onSelect={() => {
+                  close();
+                  void create(k);
+                }}
+              >
+                New {KIND_LABELS[k]?.toLowerCase()}
+              </MenuItem>
+            ))
+          }
+        </Menu>
+        <span className="spacer" />
+        <Menu
+          label="More for your writing"
+          buttonClassName="quiet icon-button"
+          button={<Ellipsis size={20} aria-hidden="true" />}
+        >
+          {(close) => (
+            <>
+              <MenuItem
+                icon={<FileUp size={16} />}
+                hint="Word, Markdown, HTML or text files"
+                onSelect={() => {
+                  close();
+                  onImport();
+                }}
+              >
+                Import…
+              </MenuItem>
+              <MenuItem
+                icon={<ListChecks size={16} />}
+                hint="Check every quotation against its source"
+                onSelect={() => {
+                  close();
+                  onReview();
+                }}
+              >
+                Check citations
+              </MenuItem>
+            </>
+          )}
+        </Menu>
       </div>
       <div className="doc-list-filters">
         <select

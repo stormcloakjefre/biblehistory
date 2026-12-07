@@ -2,10 +2,27 @@ import Collaboration from '@tiptap/extension-collaboration';
 import Placeholder from '@tiptap/extension-placeholder';
 import { type Editor, EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import {
+  Bold,
+  BookMarked,
+  Ellipsis,
+  FileDown,
+  Heading2,
+  Heading3,
+  History,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  Presentation,
+  Quote,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { downloadMarkdown } from '../export/ExportDialog.tsx';
 import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../local/store.ts';
+import { Menu, MenuItem } from '../Menu.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 import { setActiveEditor } from './activeEditor.ts';
 import { AiTextMark } from './aiMark.ts';
@@ -97,6 +114,63 @@ export function DocumentEditor({
         >
           ‹ All writing
         </button>
+        <span className="spacer" />
+        <button
+          type="button"
+          className="quiet present-btn"
+          onClick={() => setPresenting(true)}
+          title="Show this document full screen, for preaching or teaching"
+        >
+          <Presentation size={17} aria-hidden="true" />
+          Present
+        </button>
+        <button
+          type="button"
+          className="quiet icon-button"
+          aria-label="Versions"
+          title="Earlier versions of this document"
+          aria-pressed={versions}
+          onClick={() => setVersions(!versions)}
+        >
+          <History size={18} aria-hidden="true" />
+        </button>
+        <Menu
+          label="More for this document"
+          buttonClassName="quiet icon-button"
+          button={<Ellipsis size={20} aria-hidden="true" />}
+        >
+          {(close) => (
+            <>
+              <MenuItem
+                icon={<FileDown size={16} />}
+                hint="A plain-text copy, with footnotes"
+                onSelect={() => {
+                  close();
+                  void downloadMarkdown(store, id, meta.title);
+                }}
+              >
+                Download as Markdown
+              </MenuItem>
+              <hr />
+              <MenuItem
+                icon={<Trash2 size={16} />}
+                danger
+                onSelect={() => {
+                  close();
+                  if (window.confirm(`Delete “${meta.title || 'Untitled'}”?`)) {
+                    void store.updateMeta(id, { deleted_at: new Date().toISOString() });
+                    onClose();
+                  }
+                }}
+              >
+                Delete
+              </MenuItem>
+            </>
+          )}
+        </Menu>
+      </div>
+      <TitleField id={id} title={meta.title} />
+      <div className="doc-props" data-status={meta.status}>
         <select
           aria-label="Kind"
           value={meta.kind}
@@ -122,17 +196,20 @@ export function DocumentEditor({
             ))}
           </select>
         )}
-        <select
-          aria-label="Status"
-          value={meta.status}
-          onChange={(e) => void store.updateMeta(id, { status: e.target.value as Status })}
-        >
-          {STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {STATUS_LABELS[s]}
-            </option>
-          ))}
-        </select>
+        <span className="status-chip">
+          <select
+            aria-label="Status"
+            className="status-select"
+            value={meta.status}
+            onChange={(e) => void store.updateMeta(id, { status: e.target.value as Status })}
+          >
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </span>
         <select
           aria-label="Add to a project"
           value=""
@@ -168,40 +245,7 @@ export function DocumentEditor({
             ))}
           <option value="__new__">New project…</option>
         </select>
-        <span className="spacer" />
-        <button type="button" className="present-btn" onClick={() => setPresenting(true)}>
-          Present
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          title="Download as Markdown"
-          onClick={() => void downloadMarkdown(store, id, meta.title)}
-        >
-          .md
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={versions}
-          onClick={() => setVersions(!versions)}
-        >
-          Versions
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          onClick={() => {
-            if (window.confirm(`Delete “${meta.title || 'Untitled'}”?`)) {
-              void store.updateMeta(id, { deleted_at: new Date().toISOString() });
-              onClose();
-            }
-          }}
-        >
-          Delete
-        </button>
       </div>
-      <TitleField id={id} title={meta.title} />
       <Body
         doc={body}
         docId={id}
@@ -352,51 +396,65 @@ function Toolbar({ editor, docId }: { editor: Editor; docId: string }) {
     }),
   });
   const chain = () => editor.chain().focus();
-  const buttons: [string, string, boolean, () => void][] = [
-    ['B', 'Bold', state.bold, () => chain().toggleBold().run()],
-    ['I', 'Italic', state.italic, () => chain().toggleItalic().run()],
-    ['H2', 'Heading', state.h2, () => chain().toggleHeading({ level: 2 }).run()],
-    ['H3', 'Subheading', state.h3, () => chain().toggleHeading({ level: 3 }).run()],
-    ['•', 'Bulleted list', state.bullets, () => chain().toggleBulletList().run()],
-    ['1.', 'Numbered list', state.numbers, () => chain().toggleOrderedList().run()],
-    ['“', 'Quotation', state.quote, () => chain().toggleBlockquote().run()],
+  const groups: [typeof Bold, string, boolean, () => void][][] = [
+    [
+      [Bold, 'Bold', state.bold, () => chain().toggleBold().run()],
+      [Italic, 'Italic', state.italic, () => chain().toggleItalic().run()],
+    ],
+    [
+      [Heading2, 'Heading', state.h2, () => chain().toggleHeading({ level: 2 }).run()],
+      [Heading3, 'Subheading', state.h3, () => chain().toggleHeading({ level: 3 }).run()],
+    ],
+    [
+      [List, 'Bulleted list', state.bullets, () => chain().toggleBulletList().run()],
+      [ListOrdered, 'Numbered list', state.numbers, () => chain().toggleOrderedList().run()],
+      [Quote, 'Quotation', state.quote, () => chain().toggleBlockquote().run()],
+    ],
   ];
   const [citing, setCiting] = useState(false);
   const [linking, setLinking] = useState(false);
   return (
     <div className="toolbar" role="toolbar" aria-label="Formatting">
-      {buttons.map(([text, label, active, run]) => (
-        <button
-          key={label}
-          type="button"
-          className={`tool tool-${label.split(' ')[0]?.toLowerCase()}`}
-          aria-label={label}
-          title={label}
-          aria-pressed={active}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={run}
-        >
-          {text}
-        </button>
+      {groups.map((group) => (
+        <span key={group[0]?.[1]} className="tool-group">
+          {group.map(([Icon, label, active, run]) => (
+            <button
+              key={label}
+              type="button"
+              className={`tool tool-${label.split(' ')[0]?.toLowerCase()}`}
+              aria-label={label}
+              title={label}
+              aria-pressed={active}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={run}
+            >
+              <Icon size={18} aria-hidden="true" />
+            </button>
+          ))}
+        </span>
       ))}
-      <button
-        type="button"
-        className="tool tool-cite"
-        title="Cite a book, article, web page or sermon that is not in the library"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setCiting(true)}
-      >
-        Cite source…
-      </button>
-      <button
-        type="button"
-        className="tool tool-link"
-        title="Link to another of your documents"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setLinking(true)}
-      >
-        Link…
-      </button>
+      <span className="tool-group">
+        <button
+          type="button"
+          className="tool tool-cite"
+          title="Cite a book, article, web page or sermon that is not in the library"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setCiting(true)}
+        >
+          <BookMarked size={17} aria-hidden="true" />
+          Cite source…
+        </button>
+        <button
+          type="button"
+          className="tool tool-link"
+          title="Link to another of your documents"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setLinking(true)}
+        >
+          <Link2 size={17} aria-hidden="true" />
+          Link…
+        </button>
+      </span>
       {citing && <CiteSource editor={editor} onClose={() => setCiting(false)} />}
       {linking && <LinkDocument editor={editor} fromId={docId} onClose={() => setLinking(false)} />}
     </div>
