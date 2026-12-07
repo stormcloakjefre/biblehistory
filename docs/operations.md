@@ -247,3 +247,25 @@ pnpm --filter @rlw/api embed
 
 On a machine whose outbound traffic goes through a proxy, Node needs
 `NODE_USE_ENV_PROXY=1` to download the model.
+
+## 9. Ask (AI answers)
+
+Ask answers questions from passages in the library (milestone 4.2). It
+needs at least one provider key on the `api` service; without one, the
+panel says Ask is not set up and nothing is sent anywhere.
+
+- `GROQ_API_KEY`: Groq's free tier (tried first; the server must reach
+  api.groq.com).
+- `ANTHROPIC_API_KEY`: Claude Haiku, used when Groq is busy or the question
+  is too big for it, within each user's monthly limit (default $2; the
+  owner sets it per user in `ai.budget`).
+
+Put them in `deploy/.env` (never in the repository) and restart the `api`
+service. Providers, models and prices are rows in `ai.provider`; set
+`enabled = false` to stop using one. Spending is in `ai.usage`:
+
+```sql
+select user_id, provider_id, sum(cost_usd) from ai.usage
+ where created_at >= date_trunc('month', now()) group by 1, 2;
+```
+

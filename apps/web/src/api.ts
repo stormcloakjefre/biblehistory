@@ -421,3 +421,51 @@ export async function rereadUpload(id: string, file?: File): Promise<void> {
     throw new UploadFailed(res.status, data.error ?? 'error', data.message);
   }
 }
+
+// Ask (4.2): answers grounded in the library.
+export interface AskEvidence {
+  marker: number;
+  use_kind: 'quotation' | 'paraphrase' | 'support';
+  quote: string | null;
+  quote_verified: boolean;
+  anchor_id: string;
+  edition_id: string;
+  section_id: string | null;
+  start_passage_id: string;
+  end_passage_id: string;
+  exact: string;
+  abbreviation: string | null;
+  edition_title: string;
+  start_key: string;
+  end_key: string;
+  section_label: string | null;
+}
+export interface AskMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  provider: string | null;
+  model: string | null;
+  created_at: string;
+  evidence: AskEvidence[];
+}
+export interface AskStatus {
+  available: boolean;
+  providers: { id: string; model: string; is_free: boolean; blocked: boolean }[];
+  spent_usd: number;
+  limit_usd: number;
+}
+export const fetchAskStatus = () => request<AskStatus>('GET', '/api/ai/status');
+export const askQuestion = (question: string, conversationId?: string, edition?: string) =>
+  request<{ conversation_id: string; message: AskMessage }>('POST', '/api/ai/ask', {
+    question,
+    ...(conversationId ? { conversation_id: conversationId } : {}),
+    ...(edition ? { edition } : {}),
+  });
+export const fetchConversations = () =>
+  request<{ conversations: { id: string; title: string | null; updated_at: string | null }[] }>(
+    'GET',
+    '/api/ai/conversations',
+  );
+export const fetchConversation = (id: string) =>
+  request<{ messages: AskMessage[] }>('GET', `/api/ai/conversations/${id}`);

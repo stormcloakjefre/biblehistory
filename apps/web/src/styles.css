@@ -2221,3 +2221,91 @@ button.link {
   margin-left: 0.4rem;
   font-weight: normal;
 }
+
+/* Ask (4.2): AI answers are set apart from the user's own text. */
+.ask-wrap {
+  display: contents;
+}
+.ask-wrap[hidden] {
+  display: none;
+}
+.ask {
+  font-family: var(--sans, system-ui);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+}
+.ask-thread {
+  flex: 1;
+}
+.ask-question {
+  font-weight: 600;
+  margin: 1rem 0 0.4rem;
+}
+.ask-answer {
+  border-left: 3px dashed var(--ai, #5a6f8c);
+  background: color-mix(in srgb, var(--ai, #5a6f8c) 7%, transparent);
+  border-radius: 0 6px 6px 0;
+  padding: 0.5rem 0.8rem;
+  margin-bottom: 0.8rem;
+}
+.ask-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 0 0 0.3rem;
+}
+.ask-text {
+  margin: 0 0 0.5rem;
+}
+.ask-marker {
+  font-size: 0.72em;
+  vertical-align: super;
+  padding: 0 0.25em;
+  margin: 0 0.1em;
+  border: 1px solid var(--ai, #5a6f8c);
+  border-radius: 4px;
+  background: none;
+  color: var(--ai, #5a6f8c);
+  line-height: 1.2;
+}
+.ask-marker.unsupported,
+.badge.unsupported {
+  border-color: #b3261e;
+  color: #b3261e;
+  border-style: dashed;
+}
+.ask-evidence {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.4rem;
+}
+.ask-evidence li.focused .hit {
+  outline: 2px solid var(--ai, #5a6f8c);
+}
+.ask-form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  padding-top: 0.5rem;
+}
+.ask-form textarea {
+  flex: 1;
+  resize: vertical;
+  font: inherit;
+}
+.ask-spend {
+  font-size: 0.8rem;
+}
+.ask-past ul {
+  padding-left: 1.2rem;
+}
+.ai-text {
+  background: color-mix(in srgb, #5a6f8c 12%, transparent);
+  border-bottom: 1px dashed #5a6f8c;
+}

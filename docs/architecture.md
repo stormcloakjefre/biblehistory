@@ -1308,6 +1308,31 @@ search one edition gives at most eight hits. `mode=words` gives the old
 search; `EMBEDDINGS=off` turns semantic search off. The model is
 downloaded into `MODEL_DIR` (a volume) the first time it is used.
 
+*Built in 4.2 (Ask):* `apps/api/src/ask.ts` and the reader's Ask panel
+(`reader/Ask.tsx`). A question retrieves the eight chunks nearest it
+(semantic search; full-text matches when embeddings are off), optionally
+within one book, and gives them to the model with handles `[P1]`…`[P8]`.
+Groq's free tier answers in JSON (`text` with handles, `evidence` with
+handle and quotation); Claude Haiku 5.5 answers through the Messages API's
+citations, one document per source. Either way the server checks the
+evidence: a handle it did not give is dropped from the answer, and a
+quotation must occur in its source word for word (only white space may
+differ, e.g. a line break between passages). Every piece of evidence
+becomes an anchor on the quoted words, or on the whole source when nothing
+was quoted (`study.anchor.origin = 'ai'`), and an `ai.evidence` row with
+`quote_verified`; the answer's handles become markers `[1]`, `[2]` in the
+order first used. The retrieval (sources, scores, dropped handles) is kept
+in `ai.message.retrieval`. Providers come from `ai.routes` (migration
+0016: every eligible provider in priority order, where `ai.route` gave
+only the first; a user without an `ai.budget` row has the default $2 a
+month); one whose key is not configured is skipped; a 429 blocks it until
+its `retry-after`; every attempt is metered in `ai.usage`. With no
+passages to go on, the answer says so without calling a model. In the
+panel, answers are set apart (dashed rule, "AI answer" label), an
+unverified quotation is marked "unsupported", each piece of evidence opens
+in the reader, and Insert puts the answer into the open document under an
+`aiText` mark (`data-provenance="ai"`), never the user's own text.
+
 ### MVP acceptance criteria → where they are met
 
 | # | Criterion | Milestone |

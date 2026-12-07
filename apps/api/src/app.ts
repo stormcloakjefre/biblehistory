@@ -3,6 +3,7 @@ import rateLimit from '@fastify/rate-limit';
 import { type Db, sql, withUser } from '@rlw/db';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { type Adapters, registerAsk } from './ask.ts';
 import {
   dummyPasswordHash,
   newSessionToken,
@@ -33,6 +34,8 @@ export interface AppOptions {
   logger?: boolean;
   /** Semantic search (4.1); null or absent turns it off. */
   embedder?: Embedder | null;
+  /** AI providers for Ask (4.2), by ai.provider.api; absent ones are skipped. */
+  adapters?: Adapters;
 }
 
 const LoginBody = z.object({
@@ -42,7 +45,13 @@ const LoginBody = z.object({
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-export async function buildApp({ db, config, logger = true, embedder = null }: AppOptions) {
+export async function buildApp({
+  db,
+  config,
+  logger = true,
+  embedder = null,
+  adapters = {},
+}: AppOptions) {
   const app = Fastify({
     logger: logger && { redact: ['req.headers.cookie', 'req.headers.authorization'] },
     trustProxy: config.trustProxy,
@@ -176,6 +185,7 @@ export async function buildApp({ db, config, logger = true, embedder = null }: A
     app.addHook('onClose', async () => stop());
   }
   registerCorrections(app, db, requireUser);
+  registerAsk(app, db, requireUser, embedder, adapters);
   registerUploads(app, db, requireUser, config.storageDir ?? null);
 
   return app;
