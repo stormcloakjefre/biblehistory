@@ -249,4 +249,98 @@ describe.skipIf(!integrationEnabled)('reading layer sync (integration)', () => {
       section_id: v17.section_id,
     });
   });
+
+  it('syncs a sermon series and the sermons in it, and keeps it private', async () => {
+    const doc = randomUUID();
+    const docPush = await h.app.inject({
+      method: 'POST',
+      url: '/api/sync/push',
+      headers: { cookie: owner },
+      payload: {
+        mutations: [
+          {
+            table: 'writing.document',
+            op: 'upsert',
+            row: {
+              id: doc,
+              kind: 'sermon',
+              title: 'The Word made flesh',
+              status: 'drafting',
+              meta_updated_at: new Date().toISOString(),
+            },
+          },
+        ],
+      },
+    });
+    expect(docPush.statusCode).toBe(200);
+    const series = {
+      id: randomUUID(),
+      title: 'John: Signs and Glory',
+      description: null,
+      kind: 'sermon_series',
+      status: 'drafting',
+      updated_at: new Date().toISOString(),
+      deleted_at: null,
+    };
+    const item = {
+      id: randomUUID(),
+      project_id: series.id,
+      document_id: doc,
+      sort_key: '0001',
+      updated_at: new Date().toISOString(),
+      deleted_at: null,
+    };
+    expect(
+      await push(
+        owner,
+        { table: 'writing.project', op: 'upsert', row: series },
+        { table: 'writing.project_item', op: 'upsert', row: item },
+      ),
+    ).toEqual([{ status: 'applied' }, { status: 'applied' }]);
+
+    const changes = await pull(owner);
+    expect(changes.find((c) => c.id === series.id)?.row).toMatchObject({
+      title: 'John: Signs and Glory',
+      kind: 'sermon_series',
+    });
+    expect(changes.find((c) => c.id === item.id)?.row).toMatchObject({
+      project_id: series.id,
+      document_id: doc,
+    });
+
+    // An older rename loses and gets the server's row back.
+    const [stale] = await push(owner, {
+      table: 'writing.project',
+      op: 'upsert',
+      row: { ...series, title: 'Old name', updated_at: '2020-01-01T00:00:00Z' },
+    });
+    expect(stale).toMatchObject({ status: 'stale', row: { title: 'John: Signs and Glory' } });
+
+    // Another account can neither see the series nor put a document into it.
+    expect((await pull(member)).some((c) => c.id === series.id || c.id === item.id)).toBe(false);
+    const [refused] = await push(member, {
+      table: 'writing.project_item',
+      op: 'upsert',
+      row: { ...item, id: randomUUID() },
+    });
+    expect(refused?.status).toBe('rejected');
+
+    // Taking a sermon out of the series is a mark that reaches other devices.
+    expect(
+      await push(owner, {
+        table: 'writing.project_item',
+        op: 'upsert',
+        row: {
+          ...item,
+          deleted_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      }),
+    ).toEqual([{ status: 'applied' }]);
+    const { rows } = await h.admin.query(
+      'select deleted_at from writing.project_item where id = $1',
+      [item.id],
+    );
+    expect(rows[0].deleted_at).not.toBeNull();
+  });
 });

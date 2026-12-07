@@ -1,6 +1,7 @@
 /**
  * Pushing the reading layer (milestone 1.4): anchors, highlights, highlight
- * styles, bookmarks, tags, taggings and reading positions.
+ * styles, bookmarks, tags, taggings and reading positions; and projects such
+ * as sermon series with the documents in them (1.5c).
  *
  *   - Anchors are written once and never change. The database checks that
  *     the anchor's text matches the source (study.anchor_guard), and flags an
@@ -93,7 +94,33 @@ export const ReadingPositionRow = z.object({
   updated_at: ts,
 });
 
+export const ProjectRow = z.object({
+  id: z.uuid(),
+  title: text(300),
+  description: text(5000).nullable().default(null),
+  kind: z.enum(['general', 'sermon_series', 'book', 'article_series', 'study']),
+  status: z.enum(['idea', 'researching', 'drafting', 'revising', 'complete', 'archived']),
+  updated_at: ts,
+  deleted_at: tsOrNull,
+});
+
+/** A document's place in a project (this layer places documents only). */
+export const ProjectItemRow = z.object({
+  id: z.uuid(),
+  project_id: z.uuid(),
+  document_id: z.uuid(),
+  sort_key: text(40).min(1),
+  updated_at: ts,
+  deleted_at: tsOrNull,
+});
+
 export const StudyMutation = z.discriminatedUnion('table', [
+  z.object({ table: z.literal('writing.project'), op: z.literal('upsert'), row: ProjectRow }),
+  z.object({
+    table: z.literal('writing.project_item'),
+    op: z.literal('upsert'),
+    row: ProjectItemRow,
+  }),
   z.object({ table: z.literal('study.anchor'), op: z.literal('insert'), row: AnchorRow }),
   z.object({ table: z.literal('study.highlight'), op: z.literal('upsert'), row: HighlightRow }),
   z.object({
@@ -139,6 +166,42 @@ export async function applyStudyMutation(
   m: StudyMutation,
 ): Promise<StudyResult> {
   switch (m.table) {
+    case 'writing.project': {
+      const r = m.row;
+      const done = await sql<{ id: string }>`
+        insert into writing.project as p
+               (id, user_id, title, description, kind, status, updated_at, deleted_at)
+        values (${r.id}, ${userId}, ${r.title}, ${r.description}, ${r.kind}, ${r.status},
+                least(${r.updated_at}::timestamptz, now()), ${r.deleted_at})
+        on conflict (id) do update
+           set title = excluded.title, description = excluded.description,
+               kind = excluded.kind, status = excluded.status,
+               updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+         where p.updated_at <= excluded.updated_at
+        returning id`.execute(tx);
+      return done.rows.length > 0 ? applied : current(tx, m.table, 'id', r.id);
+    }
+
+    case 'writing.project_item': {
+      const r = m.row;
+      // Foreign keys ignore row-level security: check both are this user's.
+      const done = await sql<{ id: string }>`
+        insert into writing.project_item as i
+               (id, user_id, project_id, document_id, sort_key, role, updated_at, deleted_at)
+        select ${r.id}, ${userId}, ${r.project_id}, ${r.document_id}, ${r.sort_key},
+               'manuscript', least(${r.updated_at}::timestamptz, now()), ${r.deleted_at}
+         where exists (select 1 from writing.project where id = ${r.project_id})
+           and exists (select 1 from writing.document where id = ${r.document_id})
+        on conflict (id) do update
+           set sort_key = excluded.sort_key, updated_at = excluded.updated_at,
+               deleted_at = excluded.deleted_at
+         where i.updated_at <= excluded.updated_at
+           and i.project_id = excluded.project_id and i.document_id = excluded.document_id
+        returning id`.execute(tx);
+      if (done.rows.length > 0) return applied;
+      return current(tx, m.table, 'id', r.id);
+    }
+
     case 'study.anchor': {
       const r = m.row;
       // Only an edition this user may read (the library's own row-level security).

@@ -145,5 +145,26 @@ export const LOCAL_SCHEMA: string[] = [
    create virtual table offline_fts using fts5(
      folded, passage_id unindexed, edition_id unindexed, tokenize = 'unicode61'
    );`,
+  // 4: series and other writing projects, and the documents in them (1.5c).
+  `create table project (
+     id          text primary key,
+     title       text not null,
+     description text,
+     kind        text not null,
+     status      text not null,
+     updated_at  text not null,
+     deleted_at  text
+   );
+   create table project_item (
+     id          text primary key,
+     project_id  text not null,
+     document_id text not null,
+     sort_key    text not null,
+     updated_at  text not null,
+     deleted_at  text
+   );
+   create index project_item_project on project_item (project_id, sort_key);
+   create index project_item_document on project_item (document_id);
+   delete from kv where key = 'pull_cursor';`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;

@@ -8,6 +8,7 @@ import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../loc
 import { useSession, useStoreQuery } from '../session.ts';
 import { BlockIds } from './blockIds.ts';
 import { KIND_LABELS } from './DocumentList.tsx';
+import { Present } from './Present.tsx';
 import { Versions } from './Versions.tsx';
 
 export const NOTE_KIND_LABELS: Record<string, string> = {
@@ -34,6 +35,12 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
   const meta = useStoreQuery(() => store.getDocument(id), [id]);
   const [body, setBody] = useState<Y.Doc | null>(null);
   const [versions, setVersions] = useState(false);
+  const [presenting, setPresenting] = useState(false);
+  const projects = useStoreQuery(() => store.study.projects(), []) ?? [];
+  const placement = useStoreQuery(
+    () => store.study.placements().then((all) => all.find((p) => p.document_id === id) ?? null),
+    [id],
+  );
 
   useEffect(() => {
     let alive = true;
@@ -102,7 +109,31 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
             </option>
           ))}
         </select>
+        <select
+          aria-label="Series"
+          value={placement?.project_id ?? ''}
+          onChange={async (e) => {
+            let target: string | null = e.target.value || null;
+            if (target === '__new__') {
+              const name = window.prompt('Name of the new series');
+              if (!name?.trim()) return;
+              target = await store.study.createProject(name);
+            }
+            await store.study.setDocumentProject(id, target);
+          }}
+        >
+          <option value="">No series</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              Series: {p.title}
+            </option>
+          ))}
+          <option value="__new__">New series…</option>
+        </select>
         <span className="spacer" />
+        <button type="button" className="present-btn" onClick={() => setPresenting(true)}>
+          Present
+        </button>
         <button
           type="button"
           className="quiet"
@@ -126,6 +157,9 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
       </div>
       <TitleField id={id} title={meta.title} />
       <Body doc={body} docId={id} versions={versions} onCloseVersions={() => setVersions(false)} />
+      {presenting && (
+        <Present doc={body} docId={id} title={meta.title} onExit={() => setPresenting(false)} />
+      )}
     </article>
   );
 }
