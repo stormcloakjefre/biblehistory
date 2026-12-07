@@ -822,3 +822,193 @@ fieldset.segmented {
 .badge-unverified {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
+
+/* ------------------------------------------------------------ highlights and bookmarks */
+mark.hl {
+  color: inherit;
+  background: color-mix(in srgb, var(--hl) 45%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+}
+@media (prefers-color-scheme: dark) {
+  mark.hl {
+    background: color-mix(in srgb, var(--hl) 35%, transparent);
+  }
+}
+
+.swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.swatch {
+  display: inline-block;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  flex: none;
+}
+.swatch.small {
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-right: 0.35rem;
+  vertical-align: -0.05rem;
+}
+.selection-bar .swatch {
+  padding: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+button.swatch[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--text);
+}
+.swatch-name {
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.bookmark-ribbon {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.95rem;
+  padding: 0;
+  margin-right: 0.25rem;
+  border: 0;
+  border-radius: 0;
+  vertical-align: -0.1rem;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+  cursor: pointer;
+}
+.ribbon-icon {
+  color: var(--accent);
+  margin-right: 0.35rem;
+}
+
+.mark-editor {
+  position: absolute;
+  left: 1rem;
+  right: 1rem;
+  max-width: 30rem;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  font-family: var(--sans, system-ui);
+  font-size: 0.9rem;
+}
+.mark-editor-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.mark-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.mark-editor textarea,
+.mark-editor input {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+}
+.mark-editor-actions {
+  display: flex;
+  justify-content: space-between;
+}
+button.danger {
+  color: #b3261e;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, #b3261e 40%, transparent);
+}
+.badge {
+  font-size: 0.72rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, #e2a400 25%, transparent);
+  color: var(--text);
+  margin-left: 0.3rem;
+}
+
+.marks {
+  font-family: var(--sans, system-ui);
+  font-size: 0.95rem;
+}
+.marks h4 {
+  margin: 0.8rem 0 0.3rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.continue ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.marks-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1rem 0 0.8rem;
+}
+.marks-filters input[type="search"] {
+  flex: 1 1 14rem;
+}
+.marks-filters .check {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.colour-names {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: 0.4rem;
+}
+.colour-names li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.mark-comment {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-style: italic;
+}
+.mark-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+}
+.tag {
+  font-size: 0.72rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}

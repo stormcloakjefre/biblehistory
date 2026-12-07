@@ -34,7 +34,7 @@ export async function openSession(user: User): Promise<Session> {
   }
   // Ask the browser not to evict the library under storage pressure.
   void navigator.storage?.persist?.();
-  const store = new Store(db);
+  const store = new Store(db, user.id);
   const sync = new SyncEngine(store);
   await sync.start();
   return { user, db, store, sync };

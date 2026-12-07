@@ -1,11 +1,14 @@
-import { bookByOsis, makeAnchor, type PassagePoint } from '@rlw/core';
+import { type AnchorDraft, bookByOsis, makeAnchor, type PassagePoint } from '@rlw/core';
 import { rangeToPassageRange } from '@rlw/core/dom';
 import { useEffect, useState } from 'react';
 import type { Edition, Passage } from '../api.ts';
+import type { AnchorInput } from '../local/study.ts';
+import { useSession, useStoreQuery } from '../session.ts';
 
 interface Selected {
   text: string;
   reference: string;
+  anchor: AnchorDraft;
   top: number;
   left: number;
 }
@@ -64,14 +67,18 @@ export function SelectionBar({
   passages,
   pages,
   edition,
+  sectionId,
   sectionName,
 }: {
   root: HTMLElement | null;
   passages: Passage[];
   pages: Record<string, string | null>;
   edition: Edition;
+  sectionId: string | null;
   sectionName: string;
 }) {
+  const { store } = useSession();
+  const styles = useStoreQuery(() => store.study.styles(), []);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -103,8 +110,9 @@ export function SelectionBar({
       setSelected({
         text: anchor.exact.replace(/\n/g, ' '),
         reference,
+        anchor,
         top: rect.top - box.top + root.scrollTop,
-        left: Math.max(0, Math.min(rect.left - box.left, box.width - 260)),
+        left: Math.max(0, Math.min(rect.left - box.left, box.width - 480)),
       });
     };
     const onChange = () => {
@@ -117,6 +125,52 @@ export function SelectionBar({
       document.removeEventListener('selectionchange', onChange);
     };
   }, [root, passages, pages, edition, sectionName]);
+
+  /** The selection as a stored anchor: where it is, and the text versions it was made against. */
+  const anchorInput = (sel: Selected): AnchorInput => {
+    const version = (id: string) => passages.find((p) => p.id === id)?.text_version ?? 1;
+    return {
+      ...sel.anchor,
+      editionId: edition.id,
+      sectionId,
+      label: sel.reference,
+      startVersion: version(sel.anchor.start.passageId),
+      endVersion: version(sel.anchor.end.passageId),
+    };
+  };
+  const done = () => {
+    document.getSelection()?.removeAllRanges();
+    setSelected(null);
+  };
+  const highlight = async (styleId: string) => {
+    if (!selected) return;
+    await store.study.createHighlight(anchorInput(selected), styleId);
+    done();
+  };
+  const bookmark = async () => {
+    if (!selected) return;
+    // A bookmark marks where the selection starts.
+    const at = selected.anchor.start;
+    const passage = passages.find((p) => p.id === at.passageId);
+    const point = { passageId: at.passageId, offset: 0 };
+    const draft = makeAnchor(
+      passages.map((p) => ({ id: p.id, text: p.text })),
+      point,
+      point,
+    );
+    await store.study.createBookmark(
+      {
+        ...draft,
+        editionId: edition.id,
+        sectionId,
+        label: selected.reference,
+        startVersion: passage?.text_version ?? 1,
+        endVersion: passage?.text_version ?? 1,
+      },
+      selected.text.slice(0, 120),
+    );
+    done();
+  };
 
   if (!selected) return null;
   const copy = async () => {
@@ -136,6 +190,23 @@ export function SelectionBar({
       style={{ top: Math.max(0, selected.top - 44), left: selected.left }}
     >
       <span className="selection-ref">{selected.reference}</span>
+      <span className="swatches">
+        {styles?.map((st) => (
+          <button
+            key={st.id}
+            type="button"
+            className="swatch"
+            style={{ background: st.color }}
+            title={`Highlight: ${st.name}`}
+            aria-label={`Highlight ${st.name}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void highlight(st.id)}
+          />
+        ))}
+      </span>
+      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={bookmark}>
+        Bookmark
+      </button>
       <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={copy}>
         {copied ? 'Copied' : 'Copy with reference'}
       </button>

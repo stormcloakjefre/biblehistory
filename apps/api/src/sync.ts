@@ -3,6 +3,7 @@
  *
  *   GET  /api/sync/pull?cursor=C   changed rows since cursor C (transaction-id windows, migration 0003)
  *   POST /api/sync/push            queued offline mutations; last writer wins per record
+ *                                  (documents here, the reading layer in study-sync.ts)
  *   POST /api/docs/:id/sync        exchange Yjs updates for one document body (CRDT merge)
  *
  * Every query runs through withUser, so row-level security scopes it to the
@@ -19,6 +20,7 @@ import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as Y from 'yjs';
 import { z } from 'zod';
+import { applyStudyMutation, StudyMutation, type StudyResult } from './study-sync.ts';
 
 type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
@@ -81,15 +83,15 @@ const DocumentRow = z.object({
   deleted_at: z.iso.datetime({ offset: true }).nullable().default(null),
 });
 
-const Mutation = z.discriminatedUnion('table', [
-  z.object({ table: z.literal('writing.document'), op: z.literal('upsert'), row: DocumentRow }),
-]);
+const DocumentMutation = z.object({
+  table: z.literal('writing.document'),
+  op: z.literal('upsert'),
+  row: DocumentRow,
+});
+const Mutation = z.union([DocumentMutation, StudyMutation]);
 const PushBody = z.object({ mutations: z.array(z.unknown()).max(500) });
 
-export type PushResult =
-  | { status: 'applied' }
-  | { status: 'stale'; row: Record<string, unknown> }
-  | { status: 'rejected'; error: string };
+export type PushResult = StudyResult;
 
 const DocSyncBody = z.object({
   /** The device's Yjs state vector, so the reply holds only what it lacks. */
@@ -163,8 +165,13 @@ export function registerSync(app: FastifyInstance, db: Db, requireUser: Guard) {
         results.push({ status: 'rejected', error: 'invalid_mutation' });
         continue;
       }
+      const m = parsed.data;
       try {
-        results.push(await applyDocumentUpsert(db, uid(req), parsed.data.row));
+        results.push(
+          m.table === 'writing.document'
+            ? await applyDocumentUpsert(db, uid(req), m.row)
+            : await withUser(db, uid(req), (tx) => applyStudyMutation(tx, uid(req), m)),
+        );
       } catch (err) {
         req.log.warn({ err }, 'sync push rejected');
         results.push({ status: 'rejected', error: 'not_permitted' });

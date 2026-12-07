@@ -389,8 +389,10 @@ export interface StudyAnchor {
   end_text_version: number;
   exact: string;
   id: Generated<string>;
+  label: Generated<string>;
   origin: Generated<string>;
   prefix: Generated<string>;
+  section_id: string | null;
   start_offset: number;
   start_passage_id: string;
   start_text_version: number;
@@ -431,10 +433,12 @@ export interface StudyHighlight {
 
 export interface StudyHighlightStyle {
   color: string;
+  deleted_at: Timestamp | null;
   id: Generated<string>;
   meaning: string | null;
   name: string;
   sort_key: Generated<string>;
+  updated_at: Generated<Timestamp>;
   user_id: string;
 }
 
@@ -443,19 +447,23 @@ export interface StudyReadingPosition {
   device_label: string | null;
   edition_id: string;
   passage_id: string;
+  section_id: string | null;
   updated_at: Generated<Timestamp>;
   user_id: string;
 }
 
 export interface StudyTag {
+  deleted_at: Timestamp | null;
   id: Generated<string>;
   name: string;
   parent_id: string | null;
+  updated_at: Generated<Timestamp>;
   user_id: string;
 }
 
 export interface StudyTagging {
   bookmark_id: string | null;
+  created_at: Generated<Timestamp>;
   document_id: string | null;
   edition_id: string | null;
   highlight_id: string | null;

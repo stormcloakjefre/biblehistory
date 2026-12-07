@@ -1,6 +1,7 @@
 import { fromBase64, toBase64 } from '@rlw/core';
 import * as Y from 'yjs';
 import type { DocumentMeta, Store } from '../local/store.ts';
+import { isStudyTable } from '../local/study.ts';
 
 export type SyncState =
   | 'idle' // everything on this device is on the server
@@ -156,15 +157,27 @@ export class SyncEngine {
       const { results } = await this.api<{
         results: {
           status: 'applied' | 'stale' | 'rejected';
-          row?: DocumentMeta & { version: number };
+          row?: Record<string, unknown>;
           error?: string;
         }[];
       }>('POST', '/api/sync/push', {
-        mutations: batch.map((e) => ({ table: e.tbl, op: 'upsert', row: e.payload })),
+        mutations: batch.map((e) =>
+          e.tbl === 'writing.document'
+            ? { table: e.tbl, op: 'upsert', row: e.payload }
+            : { table: e.tbl, op: e.payload.op, row: e.payload.row },
+        ),
       });
       for (const [i, entry] of batch.entries()) {
         const r = results[i];
-        if (r?.status === 'stale' && r.row) await this.store.acceptServerMeta(r.row, entry.seq);
+        if (r?.status === 'stale' && r.row) {
+          if (entry.tbl === 'writing.document')
+            await this.store.acceptServerMeta(
+              r.row as unknown as DocumentMeta & { version: number },
+              entry.seq,
+            );
+          else if (isStudyTable(entry.tbl))
+            await this.store.study.acceptServerRow(entry.tbl, r.row, entry.seq);
+        }
         if (r?.status === 'rejected')
           console.warn('sync: change refused by the server', entry, r.error);
       }
@@ -179,12 +192,19 @@ export class SyncEngine {
       const page = await this.api<{
         cursor: string;
         more: boolean;
-        changes: { table: string; id: string; row: (DocumentMeta & { version: number }) | null }[];
+        changes: { table: string; id: string; row: Record<string, unknown> | null }[];
       }>('GET', `/api/sync/pull?cursor=${encodeURIComponent(cursor)}`);
       for (const c of page.changes) {
-        if (c.table !== 'writing.document') continue; // other record types arrive with their features
-        if (c.row) await this.store.applyServerDocument(c.row);
-        else await this.store.removeDocument(c.id);
+        if (c.table === 'writing.document') {
+          if (c.row)
+            await this.store.applyServerDocument(
+              c.row as unknown as DocumentMeta & { version: number },
+            );
+          else await this.store.removeDocument(c.id);
+        } else if (isStudyTable(c.table)) {
+          if (c.row) await this.store.study.applyServerRow(c.table, c.row);
+          else await this.store.study.removeServerRow(c.table, c.id);
+        }
       }
       cursor = page.cursor;
       await this.store.setKv(CURSOR_KEY, cursor);
