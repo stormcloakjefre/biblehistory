@@ -1,7 +1,13 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { Edition } from '../api.ts';
-import { buildArchiveFiles, type ExportInput, safeName, zipArchive } from './archive.ts';
+import {
+  buildArchiveFiles,
+  compileProject,
+  type ExportInput,
+  safeName,
+  zipArchive,
+} from './archive.ts';
 
 const doc = (text: string) => ({
   type: 'doc',
@@ -57,8 +63,22 @@ const input = (): ExportInput =>
       },
     ],
     placements: [
-      { id: 'i2', project_id: 'p1', document_id: 'd2', sort_key: 'a0' },
-      { id: 'i1', project_id: 'p1', document_id: 'd1', sort_key: 'a1' },
+      {
+        id: 'i2',
+        project_id: 'p1',
+        document_id: 'd2',
+        parent_item_id: null,
+        role: 'manuscript',
+        sort_key: 'a0',
+      },
+      {
+        id: 'i1',
+        project_id: 'p1',
+        document_id: 'd1',
+        parent_item_id: null,
+        role: 'manuscript',
+        sort_key: 'a1',
+      },
     ],
     marks: [
       {
@@ -95,7 +115,7 @@ describe('export archive', () => {
   it('writes series as numbered folders, with front matter', () => {
     const files = buildArchiveFiles(input());
     const first = files.get('writing/Romans/01 Grace part 2.md');
-    expect(first).toContain('series: "Romans"');
+    expect(first).toContain('project: "Romans"');
     expect(first).toContain('Second.');
     expect(files.has('writing/Romans/02 Grace part 1.md')).toBe(true);
     expect(files.has('writing/Loose note.md')).toBe(true);
@@ -180,6 +200,65 @@ describe('export archive', () => {
     expect(files.get('SOURCES.md')).toContain('## Sources outside the library');
     const csl = JSON.parse(files.get('sources.csl.json') ?? '');
     expect(csl.map((c: { id: string }) => c.id)).toEqual(['e1', 's1']);
+  });
+
+  it('nests outline sections as folders, and compiles a manuscript with continuous footnotes', () => {
+    const inp = input();
+    const entry = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      project_id: 'p1',
+      parent_item_id: null,
+      role: 'manuscript',
+      label: null,
+      document_id: null,
+      bookmark_id: null,
+      highlight_id: null,
+      edition_id: null,
+      ...extra,
+    });
+    inp.placements = [
+      entry('part', { label: 'Part One', sort_key: '0001' }),
+      entry('i1', { document_id: 'd1', parent_item_id: 'part', sort_key: '0001' }),
+      entry('i2', { document_id: 'd2', sort_key: '0002' }),
+      entry('i3', { document_id: 'd3', role: 'research', sort_key: '0001' }),
+    ] as unknown as ExportInput['placements'];
+    const files = buildArchiveFiles(inp);
+    expect(files.has('writing/Romans/01 Part One/01 Grace part 1.md')).toBe(true);
+    expect(files.has('writing/Romans/02 Grace part 2.md')).toBe(true);
+    expect(files.has('writing/Romans/Research/01 Loose note.md')).toBe(true);
+
+    const cite = (id: string) => ({ type: 'citation', attrs: { citationId: id } });
+    const bodies = new Map([
+      [
+        'd1',
+        {
+          title: 'One',
+          body: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A.' }, cite('x')] }],
+          },
+        },
+      ],
+      [
+        'd2',
+        {
+          title: 'Two',
+          body: {
+            type: 'doc',
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'B.' }, cite('y')] }],
+          },
+        },
+      ],
+    ]);
+    const md = compileProject(
+      inp.projects[0] as ExportInput['projects'][number],
+      inp.placements,
+      bodies,
+      (id) => `Note ${id}.`,
+    );
+    expect(md).toBe(
+      '# Romans\n\n## Part One\n\n### One\n\nA.[^1]\n\n## Two\n\nB.[^2]\n\n[^1]: Note x.\n[^2]: Note y.\n',
+    );
   });
 
   it('zips under one folder and makes safe names', () => {

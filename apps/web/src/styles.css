@@ -1855,3 +1855,134 @@ sup.cite.ProseMirror-selectednode {
   display: grid;
   gap: 0.3rem;
 }
+
+/* ------------------------------------------------------- projects and outlines (2.3) */
+.project-description {
+  width: 100%;
+  max-width: 44rem;
+  font: inherit;
+  font-family: var(--serif);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  resize: vertical;
+  padding: 0;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.project-summary {
+  font-family: var(--sans);
+  font-size: 0.85rem;
+  margin: 0 0 1rem;
+}
+
+.outline-heading {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 1.5rem 0 0.5rem;
+}
+
+.outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 48rem;
+}
+
+.outline .outline {
+  padding-left: 1.4rem;
+  border-left: 1px solid var(--line);
+  margin-left: 0.4rem;
+}
+
+.outline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.3rem 0.25rem;
+  border-radius: 6px;
+}
+
+.outline-row:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.outline-name {
+  font-family: var(--serif);
+  font-size: 1rem;
+  text-align: left;
+}
+
+button.outline-name {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text);
+  cursor: pointer;
+}
+
+button.outline-name:hover {
+  text-decoration: underline;
+}
+
+.outline-section > .outline-row .outline-name {
+  font-family: var(--sans);
+}
+
+.outline-meta {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+}
+
+.status-complete {
+  color: #3f7a4c;
+}
+
+.outline-actions {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 0.1rem;
+}
+
+.mini {
+  padding: 0.1rem 0.45rem;
+  font-size: 0.8rem;
+}
+
+.outline-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+}
+
+.research-kind {
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  min-width: 4.5rem;
+}
+
+.research-body {
+  flex: 1;
+}
+
+.research-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.pick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 48rem;
+  max-height: 18rem;
+  overflow: auto;
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+}

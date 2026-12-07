@@ -1098,6 +1098,21 @@ only describing it.
   * Uploading Word files is for your own writing (Writing → Import), not the
     shelf.
 
+* **Projects and outlines (2.3).** A project is a sermon series, a book, an
+  article series, a study or a general project. Its outline is the tree that
+  `writing.project_item` always allowed: section headings of its own
+  (`label`), documents, and, under research, bookmarks, highlights, notes and
+  whole texts. Nothing is copied, and a document can sit in several projects.
+  Entries for a document, bookmark, highlight or edition have ids derived
+  from the project and the target, so two devices adding the same thing
+  offline make one entry. Sync checks that everything named is the user's
+  (or a readable edition), that a parent is in the same project, and that an
+  entry's target never changes. The outline shows status and word counts per
+  document; entries move up, down, into the entry above or out of their
+  section; removing a section moves what was in it up. **Download
+  manuscript** compiles the project into one Markdown file with footnotes
+  numbered through the whole, and the export writes sections as folders.
+
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |

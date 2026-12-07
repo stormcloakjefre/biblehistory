@@ -26,7 +26,7 @@ export const NOTE_KIND_LABELS: Record<string, string> = {
   idea: 'Idea',
 };
 
-const STATUS_LABELS: Record<Status, string> = {
+export const STATUS_LABELS: Record<Status, string> = {
   idea: 'Idea',
   researching: 'Researching',
   drafting: 'Drafting',
@@ -42,10 +42,16 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
   const [versions, setVersions] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const projects = useStoreQuery(() => store.study.projects(), []) ?? [];
-  const placement = useStoreQuery(
-    () => store.study.placements().then((all) => all.find((p) => p.document_id === id) ?? null),
-    [id],
-  );
+  const memberOf =
+    useStoreQuery(
+      () =>
+        store.study
+          .placements()
+          .then((all) => [
+            ...new Set(all.filter((p) => p.document_id === id).map((p) => p.project_id)),
+          ]),
+      [id],
+    ) ?? [];
 
   useEffect(() => {
     let alive = true;
@@ -115,25 +121,39 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
           ))}
         </select>
         <select
-          aria-label="Series"
-          value={placement?.project_id ?? ''}
+          aria-label="Add to a project"
+          value=""
+          title={
+            memberOf.length
+              ? `In: ${memberOf.map((p) => projects.find((x) => x.id === p)?.title).join(', ')}`
+              : 'Not in a project'
+          }
           onChange={async (e) => {
-            let target: string | null = e.target.value || null;
+            let target = e.target.value;
+            if (!target) return;
             if (target === '__new__') {
-              const name = window.prompt('Name of the new series');
+              const name = window.prompt(
+                'Name of the new project (a sermon series, a book, a study…)',
+              );
               if (!name?.trim()) return;
               target = await store.study.createProject(name);
             }
-            await store.study.setDocumentProject(id, target);
+            await store.study.addToProject(target, { document_id: id });
           }}
         >
-          <option value="">No series</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              Series: {p.title}
-            </option>
-          ))}
-          <option value="__new__">New series…</option>
+          <option value="">
+            {memberOf.length
+              ? `In ${memberOf.length === 1 ? (projects.find((x) => x.id === memberOf[0])?.title ?? '1 project') : `${memberOf.length} projects`}`
+              : 'Add to a project…'}
+          </option>
+          {projects
+            .filter((p) => !memberOf.includes(p.id))
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                Add to: {p.title}
+              </option>
+            ))}
+          <option value="__new__">New project…</option>
         </select>
         <span className="spacer" />
         <button type="button" className="present-btn" onClick={() => setPresenting(true)}>

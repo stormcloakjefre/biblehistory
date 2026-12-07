@@ -168,7 +168,7 @@ export function ImportWriting({
               </select>
             </label>
             <label>
-              Series{' '}
+              Project{' '}
               <select value={series} onChange={(e) => setSeries(e.target.value)}>
                 <option value="">None</option>
                 {projects.map((p) => (
@@ -176,7 +176,7 @@ export function ImportWriting({
                     {p.title}
                   </option>
                 ))}
-                <option value={NEW_SERIES}>New series…</option>
+                <option value={NEW_SERIES}>New sermon series…</option>
               </select>
             </label>
             {series === NEW_SERIES && (

@@ -508,4 +508,115 @@ describe.skipIf(!integrationEnabled)('reading layer sync (integration)', () => {
       [v16.id],
     );
   });
+
+  it('syncs a project outline: sections, nesting and research entries', async () => {
+    const now = () => new Date().toISOString();
+    const book = {
+      id: randomUUID(),
+      title: 'A Book',
+      kind: 'book',
+      status: 'drafting',
+      updated_at: now(),
+    };
+    const other = {
+      id: randomUUID(),
+      title: 'Other',
+      kind: 'study',
+      status: 'idea',
+      updated_at: now(),
+    };
+    const part = {
+      id: randomUUID(),
+      project_id: book.id,
+      label: 'Part One',
+      sort_key: '0001',
+      updated_at: now(),
+    };
+    const a = anchor();
+    const bookmark = { id: randomUUID(), anchor_id: a.id, title: 'A verse', updated_at: now() };
+    const research = {
+      id: randomUUID(),
+      project_id: book.id,
+      role: 'research',
+      bookmark_id: bookmark.id,
+      sort_key: '0001',
+      updated_at: now(),
+    };
+    const shelf = {
+      id: randomUUID(),
+      project_id: book.id,
+      role: 'reference',
+      edition_id: edition,
+      sort_key: '0002',
+      updated_at: now(),
+    };
+    const results = await push(
+      owner,
+      { table: 'writing.project', op: 'upsert', row: book },
+      { table: 'writing.project', op: 'upsert', row: other },
+      { table: 'writing.project_item', op: 'upsert', row: part },
+      { table: 'study.anchor', op: 'insert', row: a },
+      { table: 'study.bookmark', op: 'upsert', row: bookmark },
+      { table: 'writing.project_item', op: 'upsert', row: research },
+      { table: 'writing.project_item', op: 'upsert', row: shelf },
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(7).fill('applied'));
+
+    // A section moves under another; its target never changes.
+    const chapter = {
+      id: randomUUID(),
+      project_id: book.id,
+      label: 'Chapter 1',
+      sort_key: '0002',
+      updated_at: now(),
+    };
+    expect(
+      await push(owner, { table: 'writing.project_item', op: 'upsert', row: chapter }),
+    ).toEqual([{ status: 'applied' }]);
+    const [nested] = await push(owner, {
+      table: 'writing.project_item',
+      op: 'upsert',
+      row: { ...chapter, parent_item_id: part.id, sort_key: '0001', updated_at: now() },
+    });
+    expect(nested?.status).toBe('applied');
+    expect((await pull(owner)).find((c) => c.id === chapter.id)?.row).toMatchObject({
+      parent_item_id: part.id,
+      label: 'Chapter 1',
+    });
+    const [retarget] = await push(owner, {
+      table: 'writing.project_item',
+      op: 'upsert',
+      row: { ...research, bookmark_id: null, edition_id: edition, updated_at: now() },
+    });
+    expect(retarget?.status).toBe('stale');
+
+    // A parent must be in the same project; a section needs a label; an entry points at one thing.
+    const refused = await push(
+      owner,
+      {
+        table: 'writing.project_item',
+        op: 'upsert',
+        row: { ...chapter, id: randomUUID(), project_id: other.id, parent_item_id: part.id },
+      },
+      {
+        table: 'writing.project_item',
+        op: 'upsert',
+        row: { ...part, id: randomUUID(), label: ' ' },
+      },
+      {
+        table: 'writing.project_item',
+        op: 'upsert',
+        row: { ...research, id: randomUUID(), edition_id: edition },
+      },
+    );
+    expect(refused.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
+
+    // Another account cannot add its own entries to this outline.
+    const [foreign] = await push(member, {
+      table: 'writing.project_item',
+      op: 'upsert',
+      row: { ...part, id: randomUUID() },
+    });
+    expect(foreign?.status).toBe('rejected');
+  });
 });

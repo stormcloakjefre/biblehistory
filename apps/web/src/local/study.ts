@@ -75,7 +75,20 @@ const COLUMNS: Record<StudyTable, { key: string; cols: string[] }> = {
   },
   'writing.project_item': {
     key: 'id',
-    cols: ['id', 'project_id', 'document_id', 'sort_key', 'updated_at', 'deleted_at'],
+    cols: [
+      'id',
+      'project_id',
+      'parent_item_id',
+      'role',
+      'label',
+      'document_id',
+      'bookmark_id',
+      'highlight_id',
+      'edition_id',
+      'sort_key',
+      'updated_at',
+      'deleted_at',
+    ],
   },
   'writing.source': {
     key: 'id',
@@ -154,9 +167,24 @@ export interface Project {
 export interface ProjectItem {
   id: string;
   project_id: string;
-  document_id: string;
+  parent_item_id: string | null;
+  role: 'manuscript' | 'research' | 'reference';
+  /** A section heading of the outline's own (no target). */
+  label: string | null;
+  document_id: string | null;
+  bookmark_id: string | null;
+  highlight_id: string | null;
+  edition_id: string | null;
   sort_key: string;
 }
+
+/** What an outline entry points at, or the label of a section of its own. */
+export type OutlineTarget =
+  | { document_id: string }
+  | { bookmark_id: string }
+  | { highlight_id: string }
+  | { edition_id: string }
+  | { label: string };
 
 /** A source outside the library (2.1). */
 export interface Source extends SourceFields {
@@ -521,7 +549,7 @@ export class StudyStore {
     );
   }
 
-  // ------------------------------------------- series and other projects
+  // ------------------------------------------- projects and their outlines
   projects(): Promise<Project[]> {
     return this.db.query<Project>(
       `select id, title, description, kind, status, updated_at from project
@@ -529,12 +557,24 @@ export class StudyStore {
     );
   }
 
-  /** Which project each document is in (documents in none are absent). */
+  /** Every place a document has in a project (a document may be in several). */
   async placements(): Promise<ProjectItem[]> {
     return this.db.query<ProjectItem>(
-      `select i.id, i.project_id, i.document_id, i.sort_key from project_item i
+      `select i.* from project_item i
          join project p on p.id = i.project_id and p.deleted_at is null
-        where i.deleted_at is null order by i.project_id, i.sort_key`,
+        where i.deleted_at is null and i.document_id is not null
+        order by i.project_id, i.sort_key`,
+    );
+  }
+
+  /** The live entries of one project's outline, or of all projects. */
+  outline(projectId?: string): Promise<ProjectItem[]> {
+    return this.db.query<ProjectItem>(
+      `select i.* from project_item i
+         join project p on p.id = i.project_id and p.deleted_at is null
+        where i.deleted_at is null ${projectId ? 'and i.project_id = ?' : ''}
+        order by i.sort_key`,
+      projectId ? [projectId] : [],
     );
   }
 
@@ -543,7 +583,7 @@ export class StudyStore {
     await this.write(
       this.put('writing.project', {
         id,
-        title: title.trim().slice(0, 300) || 'Untitled series',
+        title: title.trim().slice(0, 300) || 'Untitled project',
         description: null,
         kind,
         status: 'drafting',
@@ -554,11 +594,14 @@ export class StudyStore {
     return id;
   }
 
-  updateProject(id: string, patch: Partial<Pick<Project, 'title' | 'description' | 'kind'>>) {
+  updateProject(
+    id: string,
+    patch: Partial<Pick<Project, 'title' | 'description' | 'kind' | 'status'>>,
+  ) {
     return this.patch('writing.project', id, patch);
   }
 
-  /** Delete a series; its documents stay, outside any series. */
+  /** Delete a project; its documents, bookmarks and highlights stay. */
   deleteProject(id: string) {
     return this.serial(async () => {
       const t = now();
@@ -578,66 +621,165 @@ export class StudyStore {
   }
 
   /**
-   * Put a document in one series (or none), at the end. The place has an id
-   * derived from the series and document, so two devices doing this offline
-   * agree.
+   * Add something to a project's outline, at the end of `parent` (or of the
+   * top level). A document, bookmark, highlight or edition has one entry per
+   * project, with an id derived from both, so two devices adding it offline
+   * agree; adding it again brings back a removed entry.
    */
-  setDocumentProject(documentId: string, projectId: string | null) {
+  addToProject(
+    projectId: string,
+    target: OutlineTarget,
+    opts: { parentId?: string | null; role?: ProjectItem['role'] } = {},
+  ) {
     return this.serial(async () => {
       const t = now();
-      const current = await this.db.query<Row>(
-        'select * from project_item where document_id = ? and deleted_at is null',
-        [documentId],
+      const [kind, targetId] = Object.entries(target)[0] as [keyof OutlineTarget, string];
+      const id =
+        kind === 'label'
+          ? crypto.randomUUID()
+          : await derivedId(
+              `${this.userId}:item:${projectId}:${kind === 'document_id' ? '' : `${kind}:`}${targetId}`,
+            );
+      const [existing] = await this.db.query<Row>('select * from project_item where id = ?', [id]);
+      if (existing && !existing.deleted_at) return id;
+      const parentId = opts.parentId ?? null;
+      const key = await this.lastKey(projectId, parentId);
+      await this.write(
+        this.put('writing.project_item', {
+          id,
+          project_id: projectId,
+          parent_item_id: parentId,
+          role:
+            opts.role ?? (kind === 'document_id' || kind === 'label' ? 'manuscript' : 'research'),
+          label: kind === 'label' ? targetId.trim().slice(0, 300) || 'Section' : null,
+          document_id: kind === 'document_id' ? targetId : null,
+          bookmark_id: kind === 'bookmark_id' ? targetId : null,
+          highlight_id: kind === 'highlight_id' ? targetId : null,
+          edition_id: kind === 'edition_id' ? targetId : null,
+          sort_key: nextKey(key),
+          updated_at: t,
+          deleted_at: null,
+        }),
       );
-      const stmts: Statement[] = [];
-      for (const i of current)
-        if (i.project_id !== projectId)
-          stmts.push(...this.put('writing.project_item', { ...i, deleted_at: t, updated_at: t }));
-      if (projectId && !current.some((i) => i.project_id === projectId)) {
-        const [last] = await this.db.query<{ k: string | null }>(
-          'select max(sort_key) as k from project_item where project_id = ? and deleted_at is null',
-          [projectId],
-        );
-        stmts.push(
-          ...this.put('writing.project_item', {
-            id: await derivedId(`${this.userId}:item:${projectId}:${documentId}`),
-            project_id: projectId,
-            document_id: documentId,
-            sort_key: nextKey(last?.k ?? null),
-            updated_at: t,
-            deleted_at: null,
-          }),
-        );
-      }
-      if (stmts.length) await this.write(stmts);
+      return id;
     });
   }
 
-  /** Swap a document with its neighbour in the series order. */
-  moveInProject(projectId: string, documentId: string, by: -1 | 1) {
+  /** Kept for import and "new document in this series": add to the end. */
+  setDocumentProject(documentId: string, projectId: string | null) {
+    if (!projectId) return Promise.resolve();
+    return this.addToProject(projectId, { document_id: documentId }).then(() => undefined);
+  }
+
+  renameEntry(id: string, label: string) {
+    return this.patch('writing.project_item', id, {
+      label: label.trim().slice(0, 300) || 'Section',
+    });
+  }
+
+  /** Take an entry out of the outline; what was under it moves up to its place. */
+  removeEntry(id: string) {
     return this.serial(async () => {
-      const items = await this.db.query<Row>(
-        `select * from project_item where project_id = ? and deleted_at is null
-          order by sort_key, id`,
-        [projectId],
-      );
-      const i = items.findIndex((x) => x.document_id === documentId);
-      const j = i + by;
-      const a = items[i];
-      const b = items[j];
-      if (!a || !b) return;
+      const [row] = await this.db.query<Row>('select * from project_item where id = ?', [id]);
+      if (!row) return;
       const t = now();
-      // Give every item a fresh, distinct key in the new order.
-      [items[i], items[j]] = [b, a];
-      const stmts: Statement[] = [];
-      for (const [n, item] of items.entries()) {
-        const key = String(n + 1).padStart(4, '0');
-        if (item.sort_key !== key)
-          stmts.push(
-            ...this.put('writing.project_item', { ...item, sort_key: key, updated_at: t }),
-          );
+      const siblings = await this.siblings(
+        String(row.project_id),
+        (row.parent_item_id as string) ?? null,
+      );
+      const children = await this.siblings(String(row.project_id), id);
+      const i = siblings.findIndex((x) => x.id === id);
+      const order = [...siblings.slice(0, i), ...children, ...siblings.slice(i + 1)];
+      await this.write([
+        ...this.put('writing.project_item', { ...row, deleted_at: t, updated_at: t }),
+        ...this.reorder(order, (row.parent_item_id as string) ?? null, t),
+      ]);
+    });
+  }
+
+  /**
+   * Move an entry: up or down among its siblings, in (under the sibling
+   * before it, at the end) or out (after its parent).
+   */
+  moveEntry(id: string, how: 'up' | 'down' | 'in' | 'out') {
+    return this.serial(async () => {
+      const [row] = await this.db.query<Row>('select * from project_item where id = ?', [id]);
+      if (!row) return;
+      const project = String(row.project_id);
+      const parent = (row.parent_item_id as string) ?? null;
+      const siblings = await this.siblings(project, parent);
+      const i = siblings.findIndex((x) => x.id === id);
+      const t = now();
+      if (how === 'up' || how === 'down') {
+        const j = how === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= siblings.length) return;
+        const order = [...siblings];
+        [order[i], order[j]] = [order[j] as Row, order[i] as Row];
+        await this.write(this.reorder(order, parent, t));
+      } else if (how === 'in') {
+        const host = siblings[i - 1];
+        if (!host) return;
+        const under = await this.siblings(project, String(host.id));
+        await this.write([
+          ...this.reorder(
+            [...under, { ...row, parent_item_id: String(host.id) }],
+            String(host.id),
+            t,
+          ),
+          ...this.reorder(
+            siblings.filter((x) => x.id !== id),
+            parent,
+            t,
+          ),
+        ]);
+      } else {
+        if (!parent) return;
+        const [up] = await this.db.query<Row>('select * from project_item where id = ?', [parent]);
+        const grand = (up?.parent_item_id as string) ?? null;
+        const outer = await this.siblings(project, grand);
+        const at = outer.findIndex((x) => x.id === parent);
+        const order = [
+          ...outer.slice(0, at + 1),
+          { ...row, parent_item_id: grand },
+          ...outer.slice(at + 1),
+        ];
+        await this.write([
+          ...this.reorder(order, grand, t),
+          ...this.reorder(
+            siblings.filter((x) => x.id !== id),
+            parent,
+            t,
+          ),
+        ]);
       }
-      await this.write(stmts);
+    });
+  }
+
+  private siblings(projectId: string, parentId: string | null): Promise<Row[]> {
+    return this.db.query<Row>(
+      `select * from project_item where project_id = ? and deleted_at is null
+          and ${parentId ? 'parent_item_id = ?' : 'parent_item_id is null'}
+        order by sort_key, id`,
+      parentId ? [projectId, parentId] : [projectId],
+    );
+  }
+
+  private async lastKey(projectId: string, parentId: string | null): Promise<string | null> {
+    const rows = await this.siblings(projectId, parentId);
+    return (rows.at(-1)?.sort_key as string) ?? null;
+  }
+
+  /** Give siblings fresh keys in this order (and this parent); only changed rows are written. */
+  private reorder(order: Row[], parentId: string | null, t: string): Statement[] {
+    return order.flatMap((item, n) => {
+      const key = String(n + 1).padStart(4, '0');
+      if (item.sort_key === key && (item.parent_item_id ?? null) === parentId) return [];
+      return this.put('writing.project_item', {
+        ...item,
+        parent_item_id: parentId,
+        sort_key: key,
+        updated_at: t,
+      });
     });
   }
 

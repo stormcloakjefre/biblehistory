@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DocumentKind } from '../local/store.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { buildOutline, flatten } from './outline.ts';
 
 export const KIND_LABELS: Record<string, string> = {
   note: 'Note',
@@ -23,21 +24,29 @@ export function DocumentList({
   onOpen,
   onImport,
   onReview,
+  onOpenProject,
 }: {
   selected: string | null;
   onOpen: (id: string) => void;
   onImport: () => void;
   onReview: () => void;
+  onOpenProject: (id: string) => void;
 }) {
   const { store } = useSession();
   const docs = useStoreQuery(() => store.listDocuments(), []);
   const projects = useStoreQuery(() => store.study.projects(), []) ?? [];
   const placements = useStoreQuery(() => store.study.placements(), []) ?? [];
-  const [filter, setFilter] = useState('');
   const [series, setSeries] = useState('');
+  const entries = useStoreQuery(
+    () => (series && series !== NONE ? store.study.outline(series) : Promise.resolve([])),
+    [series],
+  );
+  const [filter, setFilter] = useState('');
 
   const project = projects.find((p) => p.id === series);
-  const seriesOf = new Map(placements.map((p) => [p.document_id, p.project_id]));
+  const seriesOf = new Map<string, string>();
+  for (const p of placements)
+    if (p.document_id && !seriesOf.has(p.document_id)) seriesOf.set(p.document_id, p.project_id);
   const titleOf = new Map(projects.map((p) => [p.id, p.title]));
 
   const create = async (kind: DocumentKind) => {
@@ -55,28 +64,13 @@ export function DocumentList({
   );
   if (series === NONE) shown = shown.filter((d) => !seriesOf.has(d.id));
   else if (project) {
-    // A series lists its documents in the series' order.
-    const order = placements.filter((p) => p.project_id === project.id).map((p) => p.document_id);
+    // A project lists its documents in outline order.
+    const order = flatten(buildOutline((entries ?? []).filter((e) => e.role === 'manuscript')))
+      .concat(flatten(buildOutline((entries ?? []).filter((e) => e.role !== 'manuscript'))))
+      .flatMap((n) => (n.entry.document_id ? [n.entry.document_id] : []));
     const byId = new Map(shown.map((d) => [d.id, d]));
     shown = order.flatMap((id) => byId.get(id) ?? []);
   }
-
-  const rename = () => {
-    if (!project) return;
-    const title = window.prompt('Rename the series', project.title);
-    if (title?.trim()) void store.study.updateProject(project.id, { title: title.trim() });
-  };
-  const remove = () => {
-    if (!project) return;
-    if (
-      window.confirm(
-        `Delete the series “${project.title}”? Its documents are kept, outside any series.`,
-      )
-    ) {
-      void store.study.deleteProject(project.id);
-      setSeries('');
-    }
-  };
 
   return (
     <nav className="doc-list" aria-label="Your writing">
@@ -96,12 +90,18 @@ export function DocumentList({
       </div>
       <div className="doc-list-filters">
         <select
-          aria-label="Series"
+          aria-label="Project"
           value={series}
           onChange={async (e) => {
             if (e.target.value === '__create__') {
-              const title = window.prompt('Name of the new series');
-              if (title?.trim()) setSeries(await store.study.createProject(title));
+              const title = window.prompt(
+                'Name of the new project (a sermon series, a book, a study…)',
+              );
+              if (title?.trim()) {
+                const id = await store.study.createProject(title);
+                setSeries(id);
+                onOpenProject(id);
+              }
               return;
             }
             setSeries(e.target.value);
@@ -110,11 +110,11 @@ export function DocumentList({
           <option value="">All writing</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
-              Series: {p.title}
+              {p.title}
             </option>
           ))}
-          {projects.length > 0 && <option value={NONE}>Not in a series</option>}
-          <option value="__create__">New series…</option>
+          {projects.length > 0 && <option value={NONE}>Not in a project</option>}
+          <option value="__create__">New project…</option>
         </select>
         <input
           type="search"
@@ -127,14 +127,11 @@ export function DocumentList({
       {project && (
         <div className="series-head">
           <span className="muted small">
-            {shown.length} {shown.length === 1 ? 'document' : 'documents'}, in series order
+            {shown.length} {shown.length === 1 ? 'document' : 'documents'}, in outline order
           </span>
           <span className="spacer" />
-          <button type="button" className="quiet" onClick={rename}>
-            Rename
-          </button>
-          <button type="button" className="quiet" onClick={remove}>
-            Delete series
+          <button type="button" className="quiet" onClick={() => onOpenProject(project.id)}>
+            Outline
           </button>
         </div>
       )}
@@ -143,7 +140,7 @@ export function DocumentList({
       )}
       {project && shown.length === 0 && (
         <p className="muted small">
-          No documents in this series yet. Choose the series in a document, or import files into it.
+          No documents in this project yet. Add them from its outline, or import files into it.
         </p>
       )}
       <ul>
@@ -169,28 +166,6 @@ export function DocumentList({
                 <span className="doc-snippet muted">{d.body_text.split('\n')[0]}</span>
               )}
             </button>
-            {project && (
-              <span className="order">
-                <button
-                  type="button"
-                  className="quiet"
-                  aria-label={`Move “${d.title || 'Untitled'}” earlier`}
-                  disabled={i === 0}
-                  onClick={() => void store.study.moveInProject(project.id, d.id, -1)}
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className="quiet"
-                  aria-label={`Move “${d.title || 'Untitled'}” later`}
-                  disabled={i === shown.length - 1}
-                  onClick={() => void store.study.moveInProject(project.id, d.id, 1)}
-                >
-                  ↓
-                </button>
-              </span>
-            )}
           </li>
         ))}
       </ul>

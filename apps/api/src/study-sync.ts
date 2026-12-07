@@ -105,15 +105,39 @@ export const ProjectRow = z.object({
   deleted_at: tsOrNull,
 });
 
-/** A document's place in a project (this layer places documents only). */
-export const ProjectItemRow = z.object({
-  id: z.uuid(),
-  project_id: z.uuid(),
-  document_id: z.uuid(),
-  sort_key: text(40).min(1),
-  updated_at: ts,
-  deleted_at: tsOrNull,
-});
+/**
+ * An entry in a project's outline (2.3): a document, a bookmark, a highlight
+ * or an edition, or a section heading of its own (label only). Entries nest
+ * under a parent entry of the same project; `role` puts them in the
+ * manuscript or among the research.
+ */
+export const ProjectItemRow = z
+  .object({
+    id: z.uuid(),
+    project_id: z.uuid(),
+    parent_item_id: z.uuid().nullable().default(null),
+    role: z.enum(['manuscript', 'research', 'reference']).default('manuscript'),
+    label: text(300).nullable().default(null),
+    document_id: z.uuid().nullable().default(null),
+    bookmark_id: z.uuid().nullable().default(null),
+    highlight_id: z.uuid().nullable().default(null),
+    edition_id: z.uuid().nullable().default(null),
+    sort_key: text(40).min(1),
+    updated_at: ts,
+    deleted_at: tsOrNull,
+  })
+  .refine(
+    (r) =>
+      [r.document_id, r.bookmark_id, r.highlight_id, r.edition_id].filter((x) => x !== null)
+        .length <= 1,
+    { message: 'an outline entry points at one thing at most' },
+  )
+  .refine(
+    (r) =>
+      r.document_id ?? r.bookmark_id ?? r.highlight_id ?? r.edition_id ?? (r.label ?? '').trim(),
+    { message: 'a section heading needs a label' },
+  )
+  .refine((r) => r.parent_item_id !== r.id, { message: 'an entry cannot contain itself' });
 
 const opt = (max: number) => text(max).nullable().default(null);
 
@@ -327,19 +351,37 @@ export async function applyStudyMutation(
 
     case 'writing.project_item': {
       const r = m.row;
-      // Foreign keys ignore row-level security: check both are this user's.
+      // Foreign keys ignore row-level security: everything named must be this
+      // user's (or, for an edition, readable), and a parent must be in the same project.
       const done = await sql<{ id: string }>`
         insert into writing.project_item as i
-               (id, user_id, project_id, document_id, sort_key, role, updated_at, deleted_at)
-        select ${r.id}, ${userId}, ${r.project_id}, ${r.document_id}, ${r.sort_key},
-               'manuscript', least(${r.updated_at}::timestamptz, now()), ${r.deleted_at}
+               (id, user_id, project_id, parent_item_id, role, label, document_id, bookmark_id,
+                highlight_id, edition_id, sort_key, updated_at, deleted_at)
+        select ${r.id}, ${userId}, ${r.project_id}, ${r.parent_item_id}, ${r.role}, ${r.label},
+               ${r.document_id}, ${r.bookmark_id}, ${r.highlight_id}, ${r.edition_id},
+               ${r.sort_key}, least(${r.updated_at}::timestamptz, now()), ${r.deleted_at}
          where exists (select 1 from writing.project where id = ${r.project_id})
-           and exists (select 1 from writing.document where id = ${r.document_id})
+           and (${r.parent_item_id}::uuid is null or exists (
+                 select 1 from writing.project_item
+                  where id = ${r.parent_item_id} and project_id = ${r.project_id}))
+           and (${r.document_id}::uuid is null
+                or exists (select 1 from writing.document where id = ${r.document_id}))
+           and (${r.bookmark_id}::uuid is null
+                or exists (select 1 from study.bookmark where id = ${r.bookmark_id}))
+           and (${r.highlight_id}::uuid is null
+                or exists (select 1 from study.highlight where id = ${r.highlight_id}))
+           and (${r.edition_id}::uuid is null
+                or exists (select 1 from library.edition where id = ${r.edition_id}))
         on conflict (id) do update
-           set sort_key = excluded.sort_key, updated_at = excluded.updated_at,
-               deleted_at = excluded.deleted_at
+           set parent_item_id = excluded.parent_item_id, role = excluded.role,
+               label = excluded.label, sort_key = excluded.sort_key,
+               updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
          where i.updated_at <= excluded.updated_at
-           and i.project_id = excluded.project_id and i.document_id = excluded.document_id
+           and i.project_id = excluded.project_id
+           and i.document_id is not distinct from excluded.document_id
+           and i.bookmark_id is not distinct from excluded.bookmark_id
+           and i.highlight_id is not distinct from excluded.highlight_id
+           and i.edition_id is not distinct from excluded.edition_id
         returning id`.execute(tx);
       if (done.rows.length > 0) return applied;
       return current(tx, m.table, 'id', r.id);

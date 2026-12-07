@@ -31,10 +31,12 @@ import type { Edition } from '../api.ts';
 import type { DocumentSummary, Store } from '../local/store.ts';
 import type { Citation, Mark, Project, ProjectItem, Source } from '../local/study.ts';
 import { citationParts } from '../writing/citationParts.ts';
+import { buildOutline, flatten, type OutlineNode } from '../writing/outline.ts';
 
 export interface ExportInput {
   documents: (DocumentSummary & { body: PMNode })[];
   projects: Project[];
+  /** Every project's outline entries. */
   placements: ProjectItem[];
   marks: (Mark & { prefix: string; suffix: string })[];
   editions: Edition[];
@@ -98,6 +100,39 @@ export function footnoteText(
   };
 }
 
+/**
+ * A project's manuscript as one Markdown file (2.3): its sections and
+ * documents in outline order, each document under its title, with footnotes
+ * numbered through the whole.
+ */
+export function compileProject(
+  project: Project,
+  entries: ProjectItem[],
+  bodies: Map<string, { title: string; body: PMNode }>,
+  footnote: (id: string) => string | null,
+): string {
+  const content: PMNode[] = [];
+  const heading = (level: number, text: string): PMNode => ({
+    type: 'heading',
+    attrs: { level: Math.min(6, level) },
+    content: text ? [{ type: 'text', text }] : [],
+  });
+  content.push(heading(1, project.title));
+  if (project.description)
+    content.push({ type: 'paragraph', content: [{ type: 'text', text: project.description }] });
+  for (const node of flatten(buildOutline(entries.filter((e) => e.role === 'manuscript')))) {
+    const e = node.entry;
+    const level = node.depth + 2;
+    if (e.document_id) {
+      const d = bodies.get(e.document_id);
+      if (!d) continue;
+      content.push(heading(level, d.title || 'Untitled'));
+      content.push(...(d.body.content ?? []));
+    } else if (e.label) content.push(heading(level, e.label));
+  }
+  return proseMirrorToMarkdown({ type: 'doc', content }, { footnote });
+}
+
 /** Every file of the archive, by path. */
 export function buildArchiveFiles(input: ExportInput): Map<string, string> {
   const files = new Map<string, string>();
@@ -109,17 +144,29 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
     return p;
   };
 
-  const projectOf = new Map<string, ProjectItem>();
-  for (const pl of input.placements) projectOf.set(pl.document_id, pl);
-  const projectById = new Map(input.projects.map((p) => [p.id, p]));
-  const orderIn = new Map<string, number>();
+  // Each document is written once, at its first place in a project's outline
+  // (manuscript before research); sections of the outline become folders.
+  const titleOf = new Map(input.documents.map((d) => [d.id, d.title || 'Untitled']));
+  const docPlace = new Map<string, { project: Project; dir: string; n: string }>();
+  const entriesOf = (projectId: string) =>
+    input.placements.filter((pl) => pl.project_id === projectId);
   for (const p of input.projects) {
-    const items = input.placements
-      .filter((pl) => pl.project_id === p.id)
-      .sort((a, b) => a.sort_key.localeCompare(b.sort_key));
-    items.forEach((pl, i) => {
-      orderIn.set(pl.document_id, i + 1);
-    });
+    const walk = (nodes: OutlineNode<ProjectItem>[], dir: string) => {
+      nodes.forEach((node, i) => {
+        const e = node.entry;
+        const n = String(i + 1).padStart(2, '0');
+        if (e.document_id && !docPlace.has(e.document_id))
+          docPlace.set(e.document_id, { project: p, dir, n });
+        if (node.children.length) {
+          const name = e.label ?? (e.document_id ? titleOf.get(e.document_id) : null) ?? 'Section';
+          walk(node.children, `${dir}/${n} ${safeName(name, 'Section')}`);
+        }
+      });
+    };
+    const root = `writing/${safeName(p.title, 'Project')}`;
+    const entries = entriesOf(p.id);
+    walk(buildOutline(entries.filter((e) => e.role === 'manuscript')), root);
+    walk(buildOutline(entries.filter((e) => e.role !== 'manuscript')), `${root}/Research`);
   }
 
   const editionById = new Map(input.editions.map((e) => [e.id, e]));
@@ -128,15 +175,12 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
   // ------------------------------------------------------------- writing
   const docPaths = new Map<string, string>();
   for (const d of input.documents) {
-    const place = projectOf.get(d.id);
-    const project = place ? projectById.get(place.project_id) : undefined;
+    const place = docPlace.get(d.id);
+    const project = place?.project;
     const title = d.title || 'Untitled';
-    const n = orderIn.get(d.id);
-    const name = project
-      ? `${String(n ?? 0).padStart(2, '0')} ${safeName(title)}.md`
-      : `${safeName(title)}.md`;
+    const n = place ? Number(place.n) : undefined;
     const path = unique(
-      project ? `writing/${safeName(project.title, 'Series')}/${name}` : `writing/${name}`,
+      place ? `${place.dir}/${place.n} ${safeName(title)}.md` : `writing/${safeName(title)}.md`,
     );
     docPaths.set(d.id, path);
     const body = proseMirrorToMarkdown(d.body, { footnote });
@@ -147,8 +191,8 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
         kind: KIND[d.kind] ?? d.kind,
         note_kind: d.note_kind,
         status: d.status,
-        series: project?.title,
-        series_position: n ? String(n) : null,
+        project: project?.title,
+        position: n ? String(n) : null,
         created: d.created_at,
         updated: d.updated_at,
         id: d.id,
@@ -274,13 +318,12 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
       name: p.title,
       ...(p.description ? { description: p.description } : {}),
       additionalType: p.kind,
-      hasPart: input.placements
-        .filter((pl) => pl.project_id === p.id)
-        .sort((a, b) => a.sort_key.localeCompare(b.sort_key))
-        .map((pl) => ({ '@id': urn(pl.document_id) })),
+      hasPart: flatten(buildOutline(entriesOf(p.id))).flatMap((node) =>
+        node.entry.document_id ? [{ '@id': urn(node.entry.document_id) }] : [],
+      ),
     });
   for (const d of input.documents) {
-    const place = projectOf.get(d.id);
+    const place = docPlace.get(d.id);
     graph.push({
       '@id': urn(d.id),
       '@type': d.kind === 'sermon' ? ['CreativeWork', 'Sermon'] : 'CreativeWork',
@@ -291,7 +334,7 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
       dateModified: d.updated_at,
       encodingFormat: 'text/markdown',
       contentUrl: docPaths.get(d.id),
-      ...(place ? { isPartOf: { '@id': urn(place.project_id) } } : {}),
+      ...(place ? { isPartOf: { '@id': urn(place.project.id) } } : {}),
     });
   }
   for (const id of cited) {
@@ -388,7 +431,7 @@ export async function gatherExport(
   return {
     documents,
     projects: await store.study.projects(),
-    placements: await store.study.placements(),
+    placements: await store.study.outline(),
     marks: marks.map((m) => ({
       ...m,
       prefix: anchors.get(m.anchor_id)?.prefix ?? '',

@@ -97,6 +97,18 @@ export class Store {
   }
 
   // ---------------------------------------------------------------- reading
+  /** Words in each document (as last saved on this device). */
+  async wordCounts(): Promise<Map<string, number>> {
+    const rows = await this.db.query<{ id: string; words: number }>(
+      `select id, case when length(trim(t)) = 0 then 0
+                       else length(t) - length(replace(t, ' ', '')) + 1 end as words
+         from (select id, trim(replace(replace(replace(body_text, char(10), ' '), char(9), ' '),
+                                       '  ', ' ')) as t
+                 from document where deleted_at is null)`,
+    );
+    return new Map(rows.map((r) => [r.id, r.words]));
+  }
+
   listDocuments(): Promise<DocumentSummary[]> {
     return this.db.query<DocumentSummary>(
       `select ${META_COLUMNS}, substr(body_text, 1, 200) as body_text, body_dirty
