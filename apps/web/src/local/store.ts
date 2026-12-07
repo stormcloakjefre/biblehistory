@@ -1,6 +1,7 @@
 import { proseMirrorText, ydocToProseMirror } from '@rlw/core';
 import * as Y from 'yjs';
 import type { LocalDb } from './db.ts';
+import { OfflineLibrary } from './offline.ts';
 import { StudyStore } from './study.ts';
 
 export const DOCUMENT_KINDS = ['note', 'sermon', 'article', 'essay', 'outline', 'other'] as const;
@@ -76,12 +77,15 @@ export class Store {
   onLocalChange: () => void = () => {};
   /** Highlights, bookmarks, tags and reading positions. */
   readonly study: StudyStore;
+  /** Editions downloaded for reading offline. */
+  readonly offline: OfflineLibrary;
 
   constructor(
     readonly db: LocalDb,
     userId: string,
   ) {
     this.study = new StudyStore(this, userId);
+    this.offline = new OfflineLibrary(db);
   }
 
   subscribe(fn: () => void) {
