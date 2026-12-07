@@ -1024,8 +1024,31 @@ only describing it.
     series and document, so the same move made on two devices offline
     agrees. The writing list filters by series and shows it in order, with
     up/down to reorder.
-  * Uploading books you own (PDF, EPUB) to a private shelf is still to come:
-    "Personal uploads v1" in Phase 2.
+* **Personal uploads v1** (from Phase 2) is in place:
+  * **Shelf** in the reader: upload a PDF with a text layer, an EPUB, HTML or
+    plain text, with title, author, a shelf (theology, commentary…), language,
+    and the rights stated before it is accepted (my own copy for private
+    study; public domain with a reason; or an open licence with its name,
+    link and credit line), plus "never send to the AI".
+  * `POST /api/uploads` stores the original (content-addressed, as every
+    original), registers a private edition (`uploaded_by_user`), and reads it
+    in the background (`apps/api/src/uploads.ts`, parsers in
+    `packages/importers/src/upload.ts`). The shelf shows it as reading, ready
+    or failed with the reason; once ready it opens in the reader under "Your
+    shelf" with highlights, search and offline downloads like any edition.
+  * PDF: lines rebuilt from the text layer, running headers, footers and page
+    numbers dropped, hyphenation repaired, paragraphs split at gaps and
+    carried across pages, printed page labels kept, chapters from the
+    outline (else every 20 pages). A scan without text is refused for now
+    (OCR is Phase 3). EPUB: spine order, read as HTML; DRM is refused.
+  * Migration 0009 gives the app role its first library writes, limited by
+    row-level security to the user's own uploads: shared texts cannot be
+    changed through the API, and an upload can never become shared. The
+    database also enforces the storage quota (2 GB by default, `set-quota`).
+  * Deleting an upload deletes your highlights, bookmarks and place in it;
+    one cited in your writing cannot be deleted.
+  * Uploading Word files is for your own writing (Writing → Import), not the
+    shelf.
 
 | Milestone | Contents | Depends on |
 |---|---|---|

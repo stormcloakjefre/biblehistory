@@ -1,0 +1,470 @@
+/**
+ * Personal uploads (architecture §4.6): a user's own books and papers on a
+ * private shelf.
+ *
+ *   POST   /api/uploads?filename=…&rights=…   the file as the body
+ *          (application/octet-stream); rights declared with it
+ *   GET    /api/uploads                       the shelf, and the quota
+ *   PATCH  /api/uploads/:id                   title, author, kind, exclude from AI
+ *   DELETE /api/uploads/:id                   the upload, and your marks on it
+ *   GET    /api/uploads/:id/original          the file as uploaded
+ *
+ * The file is stored (content-addressed, as every original), registered as a
+ * private edition, and read in the background: GET shows it as "ingesting"
+ * until its text is in, then "ready" (or "failed", with the reason). Once
+ * ready it opens in the reader like any other edition.
+ *
+ * Everything runs as the app role inside withUser, so row-level security
+ * (migration 0009) is what allows the writes, and the database checks the
+ * storage quota.
+ */
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { type Db, sql, type Tx, withUser } from '@rlw/db';
+import {
+  type ImportedEdition,
+  parseUpload,
+  sniffFormat,
+  store,
+  UploadError,
+  type UploadFormat,
+} from '@rlw/importers';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+
+type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
+
+export const UPLOAD_PIPELINE = 'uploads-1';
+/** The largest single file accepted. The quota limits the total. */
+export const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
+const BATCH = 2000;
+
+const KINDS = [
+  'theology',
+  'commentary',
+  'patristic',
+  'history',
+  'liturgy',
+  'reference',
+  'other',
+] as const;
+
+const UploadQuery = z
+  .object({
+    filename: z.string().trim().min(1).max(300),
+    title: z.string().trim().max(500).optional(),
+    author: z.string().trim().max(300).optional(),
+    kind: z.enum(KINDS).default('other'),
+    language: z.enum(['en', 'other']).default('en'),
+    rights: z.enum(['personal_copy', 'public_domain', 'open_license']),
+    basis: z.string().trim().max(1000).optional(),
+    license_name: z.string().trim().max(100).optional(),
+    license_url: z.url().max(500).optional(),
+    attribution: z.string().trim().max(1000).optional(),
+    exclude_ai: z.enum(['true', 'false']).default('false'),
+  })
+  .superRefine((q, ctx) => {
+    if (q.rights === 'public_domain' && !q.basis)
+      ctx.addIssue({ code: 'custom', path: ['basis'], message: 'say why it is public domain' });
+    if (q.rights === 'open_license' && !(q.license_name && q.license_url && q.attribution))
+      ctx.addIssue({
+        code: 'custom',
+        path: ['license_name'],
+        message: 'an open licence needs its name, a link and the credit line',
+      });
+  });
+
+const UploadPatch = z.object({
+  title: z.string().trim().min(1).max(500).optional(),
+  author: z.string().trim().max(300).nullable().optional(),
+  kind: z.enum(KINDS).optional(),
+  exclude_from_ai: z.boolean().optional(),
+});
+
+const PERSONAL_BASIS = "The uploader's own copy, for private study.";
+
+const FORMAT_MEDIA: Record<UploadFormat, string> = {
+  pdf_text: 'application/pdf',
+  epub: 'application/epub+zip',
+  html: 'text/html',
+  text: 'text/plain',
+};
+
+/** Background reads in progress in this process, by edition id. */
+export const ingesting = new Map<string, Promise<void>>();
+
+export function registerUploads(
+  app: FastifyInstance,
+  db: Db,
+  requireUser: Guard,
+  storageDir: string | null,
+) {
+  const uid = (req: FastifyRequest) => req.userId as string;
+  const editionId = (req: FastifyRequest) => z.uuid().parse((req.params as { id: string }).id);
+
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES },
+    (_req, body, done) => done(null, body),
+  );
+
+  /** Read a stored original into an edition's text (in the background). */
+  const ingest = (
+    userId: string,
+    id: string,
+    bytes: Uint8Array,
+    format: UploadFormat,
+    useFileDetails = false,
+  ) => {
+    const job = (async () => {
+      try {
+        const parsed = await parseUpload(bytes, format);
+        await withUser(db, userId, async (tx) => {
+          // Another reader (a second server process, or a retry after a
+          // restart) may have finished first: the row lock decides.
+          const state = await sql<{ status: string }>`
+            select status from library.edition where id = ${id} for update`.execute(tx);
+          if (state.rows[0]?.status !== 'ingesting') return;
+          await writeText(tx, id, parsed);
+          // No title given: the file's own title and author, when it has them.
+          if (useFileDetails && parsed.title) await setTitle(tx, id, parsed.title.slice(0, 500));
+          if (useFileDetails && parsed.author) await setAuthor(tx, id, parsed.author.slice(0, 300));
+        });
+      } catch (err) {
+        if (await isReady(db, userId, id)) return;
+        const message = err instanceof UploadError ? err.message : 'The file could not be read.';
+        if (!(err instanceof UploadError)) app.log.error({ err, edition: id }, 'upload failed');
+        await withUser(db, userId, async (tx) => {
+          await sql`update library.ingestion_run set status = 'failed', finished_at = now(),
+                           log = ${message} where edition_id = ${id} and status = 'running'`.execute(
+            tx,
+          );
+          await sql`update library.edition set status = 'failed', updated_at = now()
+                     where id = ${id}`.execute(tx);
+        }).catch((e) => app.log.error({ err: e }, 'could not record a failed upload'));
+      } finally {
+        ingesting.delete(id);
+      }
+    })();
+    ingesting.set(id, job);
+    return job;
+  };
+
+  app.post(
+    '/api/uploads',
+    { preHandler: requireUser, bodyLimit: MAX_UPLOAD_BYTES },
+    async (req, reply) => {
+      if (!storageDir) return reply.code(503).send({ error: 'uploads_not_configured' });
+      const q = UploadQuery.parse(req.query);
+      const body = req.body;
+      if (!(body instanceof Buffer) || body.byteLength === 0)
+        return reply.code(400).send({ error: 'empty_file' });
+      const bytes = new Uint8Array(body);
+      const format = sniffFormat(bytes, q.filename);
+      if (!format)
+        return reply.code(415).send({
+          error: 'unsupported_format',
+          message: /\.docx?$/i.test(q.filename)
+            ? 'Word files are your own writing: import them under Writing → Import…'
+            : 'Upload a PDF (with a text layer), EPUB, HTML or plain text file.',
+        });
+      const userId = uid(req);
+      const sha = createHash('sha256').update(bytes).digest();
+
+      const result = await withUser(db, userId, async (tx) => {
+        const dup = await sql<{ id: string }>`
+          select e.id from library.edition e
+            join library.source_file f on f.edition_id = e.id and f.role = 'original'
+           where e.owner_user_id = ${userId} and e.uploaded_by_user and f.sha256 = ${sha}
+           limit 1`.execute(tx);
+        if (dup.rows[0]) return { duplicate: dup.rows[0].id };
+        const usage = await quota(tx, userId);
+        if (usage.used + bytes.byteLength > usage.quota) return { overQuota: usage };
+
+        const stored = await store(storageDir, bytes);
+        const title = q.title || q.filename.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
+        const work = await sql<{ id: string }>`
+          insert into library.work (owner_user_id, title, kind)
+          values (${userId}, ${title}, ${q.kind}) returning id`.execute(tx);
+        const rights =
+          q.rights === 'personal_copy'
+            ? { basis: PERSONAL_BASIS, name: null, url: null, attribution: null }
+            : q.rights === 'public_domain'
+              ? { basis: q.basis as string, name: null, url: null, attribution: null }
+              : {
+                  basis: q.basis || `Licensed under ${q.license_name}`,
+                  name: q.license_name as string,
+                  url: q.license_url as string,
+                  attribution: q.attribution as string,
+                };
+        const csl = {
+          type: 'book',
+          title,
+          ...(q.author ? { author: [{ literal: q.author }] } : {}),
+        };
+        const edition = await sql<{ id: string }>`
+          insert into library.edition
+            (work_id, owner_user_id, uploaded_by_user, title, language, fts_config, csl,
+             license_status, license_name, license_url, rights_basis, attribution_text,
+             exclude_from_ai, acquired_at, format, status)
+          values (${work.rows[0]?.id}, ${userId}, true, ${title},
+                  ${q.language === 'en' ? 'en' : 'und'},
+                  ${q.language === 'en' ? 'english' : 'simple'}::regconfig, ${JSON.stringify(csl)}::jsonb,
+                  ${q.rights}, ${rights.name}, ${rights.url}, ${rights.basis}, ${rights.attribution},
+                  ${q.exclude_ai === 'true'}, current_date, ${format}, 'ingesting')
+          returning id`.execute(tx);
+        const id = edition.rows[0]?.id as string;
+        await sql`
+          insert into library.source_file
+            (edition_id, role, sha256, storage_key, media_type, byte_size, original_filename)
+          values (${id}, 'original', ${stored.sha256}, ${stored.storageKey}, ${FORMAT_MEDIA[format]},
+                  ${stored.byteSize}, ${q.filename})`.execute(tx);
+        await sql`insert into library.ingestion_run (edition_id, pipeline_version)
+                  values (${id}, ${UPLOAD_PIPELINE})`.execute(tx);
+        return { id };
+      });
+
+      if ('duplicate' in result)
+        return reply.code(409).send({ error: 'already_uploaded', id: result.duplicate });
+      if ('overQuota' in result)
+        return reply.code(413).send({ error: 'quota_exceeded', ...result.overQuota });
+      void ingest(userId, result.id, bytes, format, !q.title);
+      return reply.code(202).send({ id: result.id, status: 'ingesting' });
+    },
+  );
+
+  app.get('/api/uploads', { preHandler: requireUser }, async (req) => {
+    const userId = uid(req);
+    const { uploads, usage, stalled } = await withUser(db, userId, async (tx) => {
+      const { rows } = await sql<{
+        id: string;
+        title: string;
+        author: string | null;
+        kind: string;
+        format: UploadFormat;
+        status: string;
+        license_status: string;
+        exclude_from_ai: boolean;
+        bytes: number;
+        filename: string | null;
+        storage_key: string;
+        created_at: string;
+        passages: number;
+        error: string | null;
+      }>`
+        select e.id, e.title, e.csl->'author'->0->>'literal' as author, w.kind, e.format, e.status,
+               e.license_status, e.exclude_from_ai, f.byte_size::int as bytes,
+               f.original_filename as filename, f.storage_key, e.created_at,
+               (select count(*)::int from library.passage p where p.edition_id = e.id) as passages,
+               (select r.log from library.ingestion_run r where r.edition_id = e.id
+                 and r.status = 'failed' order by r.started_at desc limit 1) as error
+          from library.edition e
+          join library.work w on w.id = e.work_id
+          join library.source_file f on f.edition_id = e.id and f.role = 'original'
+         where e.owner_user_id = ${userId} and e.uploaded_by_user
+         order by e.created_at desc`.execute(tx);
+      return {
+        uploads: rows,
+        usage: await quota(tx, userId),
+        // Reads cut short by a restart: this process is not reading them.
+        stalled: rows.filter((r) => r.status === 'ingesting' && !ingesting.has(r.id)),
+      };
+    });
+    if (storageDir)
+      for (const s of stalled) {
+        const bytes = await readFile(join(storageDir, s.storage_key)).catch(() => null);
+        if (bytes) void ingest(userId, s.id, new Uint8Array(bytes), s.format);
+      }
+    return {
+      uploads: uploads.map(({ storage_key: _k, ...u }) => u),
+      ...usage,
+    };
+  });
+
+  app.patch('/api/uploads/:id', { preHandler: requireUser }, async (req, reply) => {
+    const id = editionId(req);
+    const p = UploadPatch.parse(req.body);
+    return withUser(db, uid(req), async (tx) => {
+      const found = await sql<{ work_id: string }>`
+        select work_id from library.edition where id = ${id} and uploaded_by_user
+          and owner_user_id = ${uid(req)}`.execute(tx);
+      const workId = found.rows[0]?.work_id;
+      if (!workId) return reply.code(404).send({ error: 'not_found' });
+      if (p.title !== undefined) await setTitle(tx, id, p.title);
+      if (p.author !== undefined) await setAuthor(tx, id, p.author);
+      if (p.kind !== undefined)
+        await sql`update library.work set kind = ${p.kind} where id = ${workId}`.execute(tx);
+      if (p.exclude_from_ai !== undefined)
+        await sql`update library.edition set exclude_from_ai = ${p.exclude_from_ai}
+                   where id = ${id}`.execute(tx);
+      return { ok: true };
+    });
+  });
+
+  app.delete('/api/uploads/:id', { preHandler: requireUser }, async (req, reply) => {
+    const id = editionId(req);
+    return withUser(db, uid(req), async (tx) => {
+      const found = await sql<{ work_id: string }>`
+        select work_id from library.edition where id = ${id} and uploaded_by_user
+          and owner_user_id = ${uid(req)}`.execute(tx);
+      const workId = found.rows[0]?.work_id;
+      if (!workId) return reply.code(404).send({ error: 'not_found' });
+      if (ingesting.has(id)) return reply.code(409).send({ error: 'still_reading' });
+      const cited = await sql`
+        select 1 from writing.citation c join study.anchor a on a.id = c.anchor_id
+         where a.edition_id = ${id} limit 1`.execute(tx);
+      if (cited.rows.length > 0) return reply.code(409).send({ error: 'cited_in_writing' });
+
+      // Your highlights, bookmarks and place in it go with it (and leave your other devices).
+      await sql`delete from study.tagging t using study.highlight h, study.anchor a
+                 where t.highlight_id = h.id and h.anchor_id = a.id and a.edition_id = ${id}`.execute(
+        tx,
+      );
+      await sql`delete from study.tagging t using study.bookmark b, study.anchor a
+                 where t.bookmark_id = b.id and b.anchor_id = a.id and a.edition_id = ${id}`.execute(
+        tx,
+      );
+      await sql`delete from study.highlight h using study.anchor a
+                 where h.anchor_id = a.id and a.edition_id = ${id}`.execute(tx);
+      await sql`delete from study.bookmark b using study.anchor a
+                 where b.anchor_id = a.id and a.edition_id = ${id}`.execute(tx);
+      await sql`delete from study.reading_position where edition_id = ${id}`.execute(tx);
+      await sql`delete from study.anchor where edition_id = ${id}`.execute(tx);
+      await sql`delete from writing.project_item where edition_id = ${id}`.execute(tx);
+      await sql`delete from study.tagging where edition_id = ${id}`.execute(tx);
+      await sql`update library.edition set terms_file_id = null where id = ${id}`.execute(tx);
+      await sql`delete from library.passage where edition_id = ${id}`.execute(tx);
+      await sql`delete from library.section where edition_id = ${id}`.execute(tx);
+      await sql`delete from library.page where edition_id = ${id}`.execute(tx);
+      await sql`delete from library.ingestion_run where edition_id = ${id}`.execute(tx);
+      await sql`delete from library.source_file where edition_id = ${id}`.execute(tx);
+      await sql`delete from library.edition where id = ${id}`.execute(tx);
+      await sql`delete from library.work w where w.id = ${workId}
+                   and not exists (select 1 from library.edition e where e.work_id = w.id)`.execute(
+        tx,
+      );
+      // The stored file stays: files are content-addressed and may be shared by
+      // another upload; an unreferenced file is removed by storage clean-up.
+      return { ok: true };
+    });
+  });
+
+  app.get('/api/uploads/:id/original', { preHandler: requireUser }, async (req, reply) => {
+    if (!storageDir) return reply.code(503).send({ error: 'uploads_not_configured' });
+    const id = editionId(req);
+    const file = await withUser(db, uid(req), async (tx) => {
+      const { rows } = await sql<{ storage_key: string; media_type: string; name: string | null }>`
+        select f.storage_key, f.media_type, f.original_filename as name
+          from library.source_file f join library.edition e on e.id = f.edition_id
+         where f.edition_id = ${id} and f.role = 'original' and e.uploaded_by_user
+           and e.owner_user_id = ${uid(req)}`.execute(tx);
+      return rows[0];
+    });
+    if (!file) return reply.code(404).send({ error: 'not_found' });
+    const bytes = await readFile(join(storageDir, file.storage_key));
+    const name = (file.name ?? 'upload').replace(/[^\w.\- ]+/g, '_');
+    return reply
+      .header('content-type', file.media_type)
+      .header('content-disposition', `attachment; filename="${name}"`)
+      .header('cache-control', 'private, no-store')
+      .send(bytes);
+  });
+}
+
+async function isReady(db: Db, userId: string, id: string): Promise<boolean> {
+  const r = await withUser(db, userId, (tx) =>
+    sql<{ status: string }>`select status from library.edition where id = ${id}`.execute(tx),
+  ).catch(() => null);
+  return r?.rows[0]?.status === 'ready';
+}
+
+async function setTitle(tx: Tx, id: string, title: string) {
+  await sql`update library.edition set title = ${title},
+                   csl = jsonb_set(csl, '{title}', to_jsonb(${title}::text)), updated_at = now()
+             where id = ${id}`.execute(tx);
+  await sql`update library.work w set title = ${title}
+              from library.edition e where e.id = ${id} and w.id = e.work_id`.execute(tx);
+}
+
+async function setAuthor(tx: Tx, id: string, author: string | null) {
+  await sql`update library.edition set updated_at = now(),
+                   csl = case when ${author}::text is null or ${author}::text = '' then csl - 'author'
+                              else jsonb_set(csl, '{author}',
+                                     jsonb_build_array(jsonb_build_object('literal', ${author}::text)))
+                         end
+             where id = ${id}`.execute(tx);
+}
+
+async function quota(tx: Tx, userId: string): Promise<{ used: number; quota: number }> {
+  const { rows } = await sql<{ used: string; quota: string }>`
+    select coalesce((select sum(f.byte_size) from library.source_file f
+                       join library.edition e on e.id = f.edition_id
+                      where e.owner_user_id = ${userId} and e.uploaded_by_user
+                        and f.role = 'original'), 0)::text as used,
+           (select storage_quota_bytes from core.app_user where id = ${userId})::text as quota`.execute(
+    tx,
+  );
+  return { used: Number(rows[0]?.used ?? 0), quota: Number(rows[0]?.quota ?? 0) };
+}
+
+/** Write a read file's sections, passages and pages, and mark the edition ready. */
+async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
+  const original = await sql<{ id: string; fts: string }>`
+    select f.id, e.fts_config::text as fts from library.source_file f
+      join library.edition e on e.id = f.edition_id
+     where f.edition_id = ${editionId} and f.role = 'original'`.execute(tx);
+  const fileId = original.rows[0]?.id as string;
+  const fts = original.rows[0]?.fts ?? 'english';
+
+  if (ed.pages.length > 0)
+    await sql`
+      insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin)
+      select ${editionId}, i - 1, label, ${fileId}, 'born_digital'
+        from unnest(${ed.pages}::text[]) with ordinality as t(label, i)`.execute(tx);
+
+  const sectionIds = new Map<string, string>();
+  for (const s of ed.sections) sectionIds.set(s.key, crypto.randomUUID());
+  for (let i = 0; i < ed.sections.length; i += BATCH) {
+    const chunk = ed.sections.slice(i, i + BATCH);
+    await sql`
+      insert into library.section (id, edition_id, parent_id, seq, kind, label, title, canon_ref)
+      select id, ${editionId}, parent, seq, kind, label, title, canon
+        from unnest(${chunk.map((s) => sectionIds.get(s.key))}::uuid[],
+                    ${chunk.map((s) => (s.parentKey ? (sectionIds.get(s.parentKey) ?? null) : null))}::uuid[],
+                    ${chunk.map((_, j) => i + j + 1)}::int[],
+                    ${chunk.map((s) => s.kind)}::text[],
+                    ${chunk.map((s) => s.label)}::text[],
+                    ${chunk.map((s) => s.title)}::text[],
+                    ${chunk.map((s) => s.canonRef)}::text[])
+          as t(id, parent, seq, kind, label, title, canon)`.execute(tx);
+  }
+  for (let i = 0; i < ed.passages.length; i += BATCH) {
+    const chunk = ed.passages.slice(i, i + BATCH);
+    await sql`
+      insert into library.passage (edition_id, section_id, seq, passage_key, kind, text, markup,
+                                   page_start, page_end, page_breaks, fts_config)
+      select ${editionId}, section, seq, key, kind, text, markup, ps, pe, pb, ${fts}::regconfig
+        from unnest(${chunk.map((p) => sectionIds.get(p.sectionKey) ?? null)}::uuid[],
+                    ${chunk.map((_, j) => i + j + 1)}::int[],
+                    ${chunk.map((p) => p.key)}::text[],
+                    ${chunk.map((p) => p.kind)}::text[],
+                    ${chunk.map((p) => p.text)}::text[],
+                    ${chunk.map((p) => JSON.stringify(p.markup))}::jsonb[],
+                    ${chunk.map((p) => p.pageStart)}::int[],
+                    ${chunk.map((p) => p.pageEnd)}::int[],
+                    ${chunk.map((p) => JSON.stringify(p.pageBreaks))}::jsonb[])
+          as t(section, seq, key, kind, text, markup, ps, pe, pb)`.execute(tx);
+  }
+  await sql`
+    update library.ingestion_run set status = 'succeeded', finished_at = now(),
+           resulting_text_version = 1, log = ${ed.warnings.join('\n') || null},
+           metrics = ${JSON.stringify({
+             pages: ed.pages.length,
+             sections: ed.sections.length,
+             passages: ed.passages.length,
+           })}::jsonb
+     where edition_id = ${editionId} and status = 'running'`.execute(tx);
+  await sql`update library.edition set status = 'ready', updated_at = now()
+             where id = ${editionId}`.execute(tx);
+}

@@ -28,6 +28,7 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
           select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume,
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
+                 e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,
                  w.title as work_title, w.kind as work_kind
             from library.edition e join library.work w on w.id = e.work_id
            where e.status = 'ready'
@@ -207,6 +208,7 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
           select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume,
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
+                 e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,
                  w.title as work_title, w.kind as work_kind
             from library.edition e join library.work w on w.id = e.work_id
            where e.id = ${id} and e.status = 'ready'`.execute(tx)

@@ -5,6 +5,7 @@
  *
  *   create-owner --email you@example.org --name "Your Name"
  *   set-password --email you@example.org        (also signs out every device)
+ *   set-quota --email you@example.org --gb 5    (storage for personal uploads)
  *
  * The password is read from RLW_PASSWORD if set, otherwise prompted for.
  */
@@ -16,7 +17,7 @@ import { readHidden } from './prompt.ts';
 const [command, ...rest] = process.argv.slice(2);
 const { values } = parseArgs({
   args: rest,
-  options: { email: { type: 'string' }, name: { type: 'string' } },
+  options: { email: { type: 'string' }, name: { type: 'string' }, gb: { type: 'string' } },
 });
 
 function fail(message: string): never {
@@ -62,6 +63,17 @@ try {
     ]);
     await client.query('commit');
     console.log(`Owner account created for ${email}.`);
+  } else if (command === 'set-quota') {
+    const gb = Number(values.gb);
+    if (!values.gb || !Number.isFinite(gb) || gb < 0 || gb > 10_000)
+      fail('--gb must be a number of gigabytes, e.g. --gb 5');
+    const bytes = Math.round(gb * 1024 ** 3);
+    const done = await client.query(
+      'update core.app_user set storage_quota_bytes = $2 where lower(email) = lower($1)',
+      [email, bytes],
+    );
+    if (!done.rowCount) fail(`No account for ${email}.`);
+    console.log(`Upload storage for ${email} set to ${gb} GB.`);
   } else if (command === 'set-password') {
     const user = await client.query<{ id: string }>(
       'select id from core.app_user where lower(email) = lower($1)',
@@ -79,7 +91,9 @@ try {
     await client.query('commit');
     console.log(`Password updated for ${email}; signed out of ${signedOut.rowCount} session(s).`);
   } else {
-    fail('Usage: admin.ts create-owner --email E --name N | set-password --email E');
+    fail(
+      'Usage: admin.ts create-owner --email E --name N | set-password --email E | set-quota --email E --gb N',
+    );
   }
 } catch (err) {
   await client.query('rollback').catch(() => {});

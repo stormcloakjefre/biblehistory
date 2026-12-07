@@ -5,4 +5,11 @@ export { type LoadResult, loadEdition, PIPELINE_VERSION } from './load.ts';
 export type { ImportedEdition, ImportedPassage, ImportedSection, Span } from './model.ts';
 export { storageKeyFor, store } from './storage.ts';
 export { parseThml } from './thml.ts';
+export {
+  type ParsedUpload,
+  parseUpload,
+  sniffFormat,
+  UploadError,
+  type UploadFormat,
+} from './upload.ts';
 export { parseUsfmEdition } from './usfm.ts';

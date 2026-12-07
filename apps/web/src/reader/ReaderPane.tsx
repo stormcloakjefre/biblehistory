@@ -1,5 +1,13 @@
 import { anchorSegments, formatReference, parseReference } from '@rlw/core';
-import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type FormEvent,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ApiError,
   type Edition,
@@ -17,6 +25,7 @@ import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
+import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
 
 const PLACE = 'rlw.reader.place';
@@ -71,7 +80,9 @@ const errorText = (err: unknown) =>
 
 export function ReaderPane() {
   const [editions, setEditions] = useState<Edition[]>();
-  const [sections, setSections] = useState<Section[]>();
+  // Sections are kept with the edition they belong to, so a switch never pairs
+  // the new edition with the old one's sections.
+  const [loadedSections, setLoadedSections] = useState<{ editionId: string; list: Section[] }>();
   const [content, setContent] = useState<{
     passages: Passage[];
     pages: Record<string, string | null>;
@@ -89,11 +100,15 @@ export function ReaderPane() {
   const { store } = useSession();
   const source = useMemo(() => new LibrarySource(store.offline), [store]);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [shelfOpen, setShelfOpen] = useState(false);
   const [offline, setOffline] = useState(false);
   const downloaded = useStoreQuery(() => store.offline.downloads(), []);
   const downloading = useDownloading();
 
+  const [editionsVersion, setEditionsVersion] = useState(0);
+  const reloadEditions = useCallback(() => setEditionsVersion((n) => n + 1), []);
   useEffect(() => {
+    if (editionsVersion < 0) return;
     source.editions().then(
       (list) => {
         setEditions(list);
@@ -101,7 +116,7 @@ export function ReaderPane() {
       },
       (e) => setError(errorText(e)),
     );
-  }, [source]);
+  }, [source, editionsVersion]);
 
   // Online: note which downloaded editions have changed on the server.
   const downloadedIds = (downloaded ?? []).map((d) => d.id).join(',');
@@ -119,10 +134,18 @@ export function ReaderPane() {
   const edition = editions?.find((e) => e.id === place.edition) ?? editions?.[0];
   const editionId = edition?.id;
 
+  const sections =
+    loadedSections && loadedSections.editionId === editionId ? loadedSections.list : undefined;
   useEffect(() => {
     if (!editionId) return;
-    setSections(undefined);
-    source.sections(editionId).then(setSections, (e) => setError(errorText(e)));
+    let alive = true;
+    source.sections(editionId).then(
+      (list) => alive && setLoadedSections({ editionId, list }),
+      (e) => alive && setError(errorText(e)),
+    );
+    return () => {
+      alive = false;
+    };
   }, [editionId, source]);
 
   const readable = useMemo(() => sections?.filter((s) => s.has_text) ?? [], [sections]);
@@ -182,9 +205,17 @@ export function ReaderPane() {
 
   useEffect(() => {
     if (!editionId || !sectionId) return;
+    let alive = true;
     setContent(undefined);
     setError(null);
-    source.passages(editionId, sectionId).then(setContent, (e) => setError(errorText(e)));
+    // A reply for a section no longer shown is dropped.
+    source.passages(editionId, sectionId).then(
+      (c) => alive && setContent(c),
+      (e) => alive && setError(errorText(e)),
+    );
+    return () => {
+      alive = false;
+    };
   }, [editionId, sectionId, source]);
 
   // After a jump or a search hit, bring the passage into view and mark it.
@@ -242,6 +273,7 @@ export function ReaderPane() {
     setElsewhere(false);
     setMarksOpen(false);
     setDownloadsOpen(false);
+    setShelfOpen(false);
     setEditing(null);
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
@@ -328,6 +360,7 @@ export function ReaderPane() {
 
   const groups = useMemo(() => {
     const g: [string, Edition[]][] = [
+      ['Your shelf', []],
       ['Scripture', []],
       ['Church Fathers', []],
       ['Commentaries', []],
@@ -336,8 +369,12 @@ export function ReaderPane() {
     ];
     const order = ['scripture', 'patristic', 'commentary', 'theology'];
     for (const e of editions ?? []) {
+      if (e.uploaded) {
+        g[0]?.[1].push(e);
+        continue;
+      }
       const i = order.indexOf(e.work_kind);
-      g[i < 0 ? 4 : i]?.[1].push(e);
+      g[i < 0 ? 5 : i + 1]?.[1].push(e);
     }
     return g.filter(([, list]) => list.length > 0);
   }, [editions]);
@@ -441,6 +478,7 @@ export function ReaderPane() {
             setDownloadsOpen(!downloadsOpen);
             setMarksOpen(false);
             setElsewhere(false);
+            setShelfOpen(false);
           }}
           title="Download editions to read and search them without a connection"
         >
@@ -460,6 +498,7 @@ export function ReaderPane() {
             setMarksOpen(!marksOpen);
             setElsewhere(false);
             setDownloadsOpen(false);
+            setShelfOpen(false);
           }}
           title="Your highlights, bookmarks and where you stopped reading"
         >
@@ -473,10 +512,25 @@ export function ReaderPane() {
             setElsewhere(!elsewhere);
             setMarksOpen(false);
             setDownloadsOpen(false);
+            setShelfOpen(false);
           }}
           title="Authors and works the library links to but does not hold"
         >
           Elsewhere
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          aria-pressed={shelfOpen}
+          onClick={() => {
+            setShelfOpen(!shelfOpen);
+            setElsewhere(false);
+            setMarksOpen(false);
+            setDownloadsOpen(false);
+          }}
+          title="Books and papers you upload for yourself"
+        >
+          Shelf
         </button>
       </div>
 
@@ -491,7 +545,17 @@ export function ReaderPane() {
         </p>
       )}
 
-      {downloadsOpen ? (
+      {shelfOpen ? (
+        <Shelf
+          offline={offline}
+          onChanged={reloadEditions}
+          onClose={() => setShelfOpen(false)}
+          onOpen={(id) => {
+            setShelfOpen(false);
+            void openEdition(id);
+          }}
+        />
+      ) : downloadsOpen ? (
         <Downloads
           editions={editions ?? []}
           groups={groups}

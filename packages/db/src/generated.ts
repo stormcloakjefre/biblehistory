@@ -203,6 +203,7 @@ export interface LibraryEdition {
   created_at: Generated<Timestamp>;
   csl: Generated<Json>;
   edition_statement: string | null;
+  exclude_from_ai: Generated<boolean>;
   format: string;
   fts_config: Generated<string>;
   id: Generated<string>;
@@ -227,6 +228,7 @@ export interface LibraryEdition {
   text_version: Generated<number>;
   title: string;
   updated_at: Generated<Timestamp>;
+  uploaded_by_user: Generated<boolean>;
   versification: string | null;
   volume: string | null;
   work_id: string;

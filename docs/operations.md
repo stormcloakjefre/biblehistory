@@ -64,6 +64,11 @@ docker compose -f deploy/compose.yaml exec api node dist/admin.js create-owner -
 Change a password later with `set-password --email ...`. It also signs out
 every device.
 
+Each account may upload up to 2 GB of its own books and papers (its shelf).
+Change that with `set-quota --email ... --gb 5`. Uploaded originals live in the
+`library_files` volume with every other original, so the backup (§4) copies
+them; deleting an upload keeps its file there, as files are shared by content.
+
 ## 3. Updating
 
 ```bash
