@@ -113,9 +113,12 @@ def run_once(conn: psycopg.Connection, storage: Path, name: str) -> bool:
                     where id = %s""",
                 (message, run_id),
             )
+            # A book read again (3.4) keeps the text it had.
             conn.execute(
-                "update library.edition set status = 'failed', updated_at = now() where id = %s",
-                (edition_id,),
+                """update library.edition set status = 'failed', updated_at = now()
+                    where id = %s
+                      and not exists (select 1 from library.passage where edition_id = %s)""",
+                (edition_id, edition_id),
             )
     return True
 

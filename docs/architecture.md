@@ -1241,6 +1241,30 @@ correction, and a quotation of it takes the corrected words and must be
 checked again. Only the owner of an uploaded book can correct it
 (row-level security), and a licence-locked edition refuses in its guard.
 
+*Built in 3.4 (re-import and quality):* **Read again** on the shelf reads a
+book's stored file again, or a better copy sent in its place
+(`POST /api/uploads/:id/reread`; a scan goes back to the ingestion worker,
+whose claim now takes ready editions, migration 0014). The text you have
+stays readable meanwhile. The new reading is merged into the edition
+(`apps/api/src/reread.ts`): passages are matched to the old ones
+(`alignPassages` in `@rlw/core`: passages whose text is unique on both
+sides first, in order, then the rest by trigram likeness, threshold 0.5),
+and a matched passage keeps its id, so marks, citations and reading places
+on it stay. Its old wording is kept as a `reingest` revision; a passage you
+corrected or checked keeps your text, with the new line positions carried
+onto it. Marks over changed text are found again as after a correction. An
+old passage with no match is removed, unless a mark on it cannot be moved:
+then it is kept in its old place (without page positions) and the mark is
+flagged for review. Sections are rebuilt, and marks and reading places
+follow their passages into them; the edition's text version goes up, so
+downloaded copies fetch the new text. The run's metrics record what
+happened (changed, added, removed, kept, corrections kept, marks moved or
+needing review), and the shelf says so. **Quality** on the shelf is one row
+per book: how it was read and with what confidence, pages with no text,
+passages not yet checked (and uncertain ones), corrected and checked
+passages, how much of the text has page positions, marks to review, and
+when it was last read.
+
 ### Phase 4: AI research
 Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence
 panel, compare-authors-on-a-passage, summarise-section, project-aware

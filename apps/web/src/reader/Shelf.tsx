@@ -4,11 +4,13 @@ import {
   deleteUpload,
   fetchShelf,
   NetworkError,
+  rereadUpload,
   type Shelf as ShelfData,
   sendUpload,
   type Upload,
   type UploadDetails,
   UploadFailed,
+  type UploadQuality,
   updateUpload,
 } from '../api.ts';
 
@@ -72,6 +74,9 @@ export function Shelf({
   const [details, setDetails] = useState<UploadDetails>(blank);
   const [progress, setProgress] = useState<number | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  /** The upload whose "Read again" choices are open (3.4). */
+  const [rereading, setRereading] = useState<string | null>(null);
+  const [quality, setQuality] = useState(false);
   const wasReading = useRef(new Set<string>());
 
   const load = useCallback(async () => {
@@ -80,7 +85,7 @@ export function Shelf({
       setShelf(next);
       // An upload that has just finished reading: the reader's list needs it.
       const reading = new Set(
-        next.uploads.filter((u) => u.status === 'ingesting').map((u) => u.id),
+        next.uploads.filter((u) => u.status === 'ingesting' || u.rereading).map((u) => u.id),
       );
       if ([...wasReading.current].some((id) => !reading.has(id))) onChanged();
       wasReading.current = reading;
@@ -97,7 +102,7 @@ export function Shelf({
     void load();
   }, [load]);
   // While a file is being read, look again every few seconds.
-  const reading = shelf?.uploads.some((u) => u.status === 'ingesting');
+  const reading = shelf?.uploads.some((u) => u.status === 'ingesting' || u.rereading);
   useEffect(() => {
     if (!reading) return;
     const t = setInterval(() => void load(), 2500);
@@ -340,80 +345,125 @@ export function Shelf({
           <div className="quota" aria-hidden="true">
             <div className="quota-fill" style={{ width: `${Math.min(100, used * 100)}%` }} />
           </div>
-          <ul className="dl-list shelf-list">
-            {shelf.uploads.map((u) => (
-              <li key={u.id} className="shelf-item">
-                {editing === u.id ? (
-                  <EditUpload
-                    upload={u}
-                    onDone={async () => {
-                      setEditing(null);
-                      await load();
-                      onChanged();
-                    }}
-                  />
-                ) : (
-                  <>
-                    <div>
-                      <strong>{u.title}</strong>
-                      {u.author && <span className="muted"> · {u.author}</span>}
-                      <div className="muted small">
-                        {FORMAT[u.format] ?? u.format} · {size(u.bytes)} ·{' '}
-                        {RIGHTS[u.license_status] ?? u.license_status}
-                        {u.exclude_from_ai && ' · not sent to AI'}
+          <div className="shelf-view">
+            <button
+              type="button"
+              className="quiet"
+              aria-pressed={quality}
+              onClick={() => setQuality(!quality)}
+              title="How well each book was read: unchecked text, corrections, page positions"
+            >
+              {quality ? 'List' : 'Quality'}
+            </button>
+          </div>
+          {quality ? (
+            <QualityTable uploads={shelf.uploads} onOpen={onOpen} />
+          ) : (
+            <ul className="dl-list shelf-list">
+              {shelf.uploads.map((u) => (
+                <li key={u.id} className="shelf-item">
+                  {editing === u.id ? (
+                    <EditUpload
+                      upload={u}
+                      onDone={async () => {
+                        setEditing(null);
+                        await load();
+                        onChanged();
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <div>
+                        <strong>{u.title}</strong>
+                        {u.author && <span className="muted"> · {u.author}</span>}
+                        <div className="muted small">
+                          {FORMAT[u.format] ?? u.format} · {size(u.bytes)} ·{' '}
+                          {RIGHTS[u.license_status] ?? u.license_status}
+                          {u.exclude_from_ai && ' · not sent to AI'}
+                        </div>
+                        {u.status === 'ingesting' && (
+                          <div className="small">
+                            {u.ocr?.status === 'queued'
+                              ? 'A scan: waiting for text recognition…'
+                              : u.ocr
+                                ? `Reading the scan with text recognition${u.ocr.pages ? `: ${u.ocr.done ?? 0} of ${u.ocr.pages} pages` : '…'}`
+                                : 'Reading the file…'}
+                          </div>
+                        )}
+                        {u.status === 'ready' && u.ocr?.confidence != null && (
+                          <div className="small muted">
+                            Read by text recognition, {Math.round(u.ocr.confidence * 100)}%
+                            confident overall. Uncertain passages are marked; check quotations
+                            against the page.
+                          </div>
+                        )}
+                        {u.rereading && (
+                          <div className="small">
+                            {u.rereading === 'queued'
+                              ? 'Reading again: waiting for text recognition…'
+                              : 'Reading again…'}{' '}
+                            The text you have stays open meanwhile.
+                          </div>
+                        )}
+                        {u.status === 'ready' && !u.rereading && <RereadSummary upload={u} />}
+                        {rereading === u.id && (
+                          <Reread
+                            upload={u}
+                            onDone={async (started) => {
+                              setRereading(null);
+                              if (started) await load();
+                            }}
+                          />
+                        )}
+                        {u.status === 'failed' && (
+                          <div className="small shelf-failed">
+                            Could not be read: {u.error ?? 'unknown problem'}
+                          </div>
+                        )}
                       </div>
-                      {u.status === 'ingesting' && (
-                        <div className="small">
-                          {u.ocr?.status === 'queued'
-                            ? 'A scan: waiting for text recognition…'
-                            : u.ocr
-                              ? `Reading the scan with text recognition${u.ocr.pages ? `: ${u.ocr.done ?? 0} of ${u.ocr.pages} pages` : '…'}`
-                              : 'Reading the file…'}
-                        </div>
-                      )}
-                      {u.status === 'ready' && u.ocr?.confidence != null && (
-                        <div className="small muted">
-                          Read by text recognition, {Math.round(u.ocr.confidence * 100)}% confident
-                          overall. Uncertain passages are marked; check quotations against the page.
-                        </div>
-                      )}
-                      {u.status === 'failed' && (
-                        <div className="small shelf-failed">
-                          Could not be read: {u.error ?? 'unknown problem'}
-                        </div>
-                      )}
-                    </div>
-                    <span className="dl-actions">
-                      {u.status === 'ready' && (
-                        <button type="button" onClick={() => onOpen(u.id)}>
-                          Open
+                      <span className="dl-actions">
+                        {u.status === 'ready' && (
+                          <button type="button" onClick={() => onOpen(u.id)}>
+                            Open
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="quiet"
+                          disabled={offline}
+                          onClick={() => setEditing(u.id)}
+                        >
+                          Edit
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="quiet"
-                        disabled={offline}
-                        onClick={() => setEditing(u.id)}
-                      >
-                        Edit
-                      </button>
-                      <a className="quiet button-link" href={`/api/uploads/${u.id}/original`}>
-                        File
-                      </a>
-                      <button
-                        type="button"
-                        className="quiet"
-                        disabled={offline || u.status === 'ingesting'}
-                        onClick={() => void remove(u)}
-                      >
-                        Delete
-                      </button>
-                    </span>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
+                        {(u.status === 'ready' || u.status === 'failed') && (
+                          <button
+                            type="button"
+                            className="quiet"
+                            disabled={offline || Boolean(u.rereading)}
+                            aria-expanded={rereading === u.id}
+                            onClick={() => setRereading(rereading === u.id ? null : u.id)}
+                          >
+                            Read again
+                          </button>
+                        )}
+                        <a className="quiet button-link" href={`/api/uploads/${u.id}/original`}>
+                          File
+                        </a>
+                        <button
+                          type="button"
+                          className="quiet"
+                          disabled={offline || u.status === 'ingesting'}
+                          onClick={() => void remove(u)}
+                        >
+                          Delete
+                        </button>
+                      </span>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>
@@ -474,6 +524,177 @@ function EditUpload({ upload, onDone }: { upload: Upload; onDone: () => void }) 
           Cancel
         </button>
       </div>
+    </div>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What the last reading again did (3.4). */
+function RereadSummary({ upload }: { upload: Upload }) {
+  const q = upload.quality;
+  const m = q?.last_read?.metrics;
+  if (q?.last_failure)
+    return (
+      <div className="small shelf-failed">
+        Reading it again failed: {q.last_failure} The text you had is unchanged.
+      </div>
+    );
+  if (!m?.reread) return null;
+  const n = (k: string) => (typeof m[k] === 'number' ? (m[k] as number) : 0);
+  const parts = [
+    `${plural(n('changed'), 'passage', 'passages')} changed`,
+    n('added') > 0 && `${n('added')} added`,
+    n('removed') > 0 && `${n('removed')} removed`,
+    n('kept_old') > 0 &&
+      `${plural(n('kept_old'), 'old passage', 'old passages')} kept because your marks are on ${n('kept_old') === 1 ? 'it' : 'them'}`,
+    n('corrections_kept') > 0 &&
+      `${plural(n('corrections_kept'), 'correction', 'corrections')} of yours kept`,
+    n('marks_moved') > 0 && `${plural(n('marks_moved'), 'mark', 'marks')} moved with the text`,
+    n('marks_need_review') > 0 &&
+      `${plural(n('marks_need_review'), 'mark needs', 'marks need')} you to look (Marks)`,
+  ].filter(Boolean);
+  const nothing = parts.length === 1 && n('changed') === 0;
+  return (
+    <div className="small muted">
+      Read again: {nothing ? 'the text is unchanged' : parts.join('; ')}.
+    </div>
+  );
+}
+
+/** Read the stored file again, or a better copy of it. */
+function Reread({ upload, onDone }: { upload: Upload; onDone: (started: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const go = async (file?: File) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await rereadUpload(upload.id, file);
+      onDone(true);
+    } catch (e) {
+      setError(
+        e instanceof UploadFailed && e.detail
+          ? e.detail
+          : e instanceof UploadFailed && e.status === 413
+            ? 'There is not enough room left in your storage for this file.'
+            : e instanceof NetworkError
+              ? 'Reading again needs a connection.'
+              : 'It could not be read again.',
+      );
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="shelf-reread">
+      <p className="small">
+        Reading again keeps your highlights, bookmarks, citations and corrections: passages that are
+        still there keep their place, and marks move with text that changed.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void go()}>
+        Read the stored file again
+      </button>{' '}
+      <label className="button-link quiet">
+        Use a better copy…
+        <input
+          type="file"
+          hidden
+          disabled={busy}
+          accept=".pdf,.epub,.html,.htm,.txt"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void go(f);
+          }}
+        />
+      </label>{' '}
+      <button type="button" className="quiet" onClick={() => onDone(false)}>
+        Cancel
+      </button>
+      {error && <p className="small shelf-failed">{error}</p>}
+    </div>
+  );
+}
+
+const percent = (n: number, of: number) => (of > 0 ? `${Math.round((n * 100) / of)}%` : '–');
+
+/** How well each book was read (3.4): one row per upload. */
+function QualityTable({ uploads, onOpen }: { uploads: Upload[]; onOpen: (id: string) => void }) {
+  const ready = uploads.filter((u) => u.status === 'ready' && u.quality);
+  if (ready.length === 0) return <p className="muted">No books have been read yet.</p>;
+  return (
+    <div className="quality-wrap">
+      <table className="quality">
+        <thead>
+          <tr>
+            <th scope="col">Book</th>
+            <th scope="col">Read by</th>
+            <th scope="col" title="Pages, and pages where no text was found">
+              Pages
+            </th>
+            <th scope="col" title="Passages not yet checked against the page (uncertain ones)">
+              Unchecked
+            </th>
+            <th scope="col" title="Passages you corrected, and passages you checked">
+              Corrected · checked
+            </th>
+            <th scope="col" title="Passages whose place on the page is known (Pages, Check text)">
+              On the page
+            </th>
+            <th scope="col">Marks to review</th>
+            <th scope="col">Last read</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ready.map((u) => {
+            const q = u.quality as UploadQuality;
+            const scan = u.format === 'pdf_scanned';
+            return (
+              <tr key={u.id}>
+                <th scope="row">
+                  <button type="button" className="link" onClick={() => onOpen(u.id)}>
+                    {u.title}
+                  </button>
+                </th>
+                <td>
+                  {scan
+                    ? `Text recognition${q.confidence != null ? `, ${Math.round(q.confidence * 100)}%` : ''}`
+                    : (FORMAT[u.format] ?? u.format)}
+                </td>
+                <td className={q.pages_without_text > 0 ? 'quality-warn' : undefined}>
+                  {q.pages || '–'}
+                  {q.pages_without_text > 0 && ` (${q.pages_without_text} blank)`}
+                </td>
+                <td className={q.low_confidence > 0 ? 'quality-warn' : undefined}>
+                  {scan ? (
+                    <>
+                      {q.unchecked} of {u.passages}
+                      {q.low_confidence > 0 && ` (${q.low_confidence} uncertain)`}
+                    </>
+                  ) : (
+                    '–'
+                  )}
+                </td>
+                <td>
+                  {q.corrected} · {q.checked}
+                </td>
+                <td>{u.format.startsWith('pdf') ? percent(q.with_positions, u.passages) : '–'}</td>
+                <td className={q.marks_need_review > 0 ? 'quality-warn' : undefined}>
+                  {q.marks_need_review || '–'}
+                </td>
+                <td>
+                  {q.last_read?.at ? new Date(q.last_read.at).toLocaleDateString() : '–'}
+                  {q.last_read?.warnings && (
+                    <span className="muted" title={q.last_read.warnings}>
+                      {' '}
+                      (notes)
+                    </span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
