@@ -1,4 +1,6 @@
-# Research Library & Writing Workspace
+# Scroll & Quill
+
+*Read · Research · Write.*
 
 A personal, searchable research library and writing environment, starting with
 biblical studies, theology and the early Church. Source texts on the left,

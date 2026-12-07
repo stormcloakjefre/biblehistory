@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
+import { Brand } from './Brand.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
 import { ExportDialog } from './export/ExportDialog.tsx';
 import { onOpenInReader } from './reader/navigate.ts';
@@ -61,7 +62,7 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Research Library</span>
+        <Brand />
         <span className="spacer" />
         <SyncBadge />
         <button type="button" className="quiet" onClick={() => setExporting(true)}>

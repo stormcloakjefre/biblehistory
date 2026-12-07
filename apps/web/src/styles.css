@@ -1,25 +1,79 @@
+/* ================================================================ tokens
+ * Scroll & Quill: warm paper, deep green ink, sage highlights.
+ * Every colour below is a token; components use the tokens, never raw hex.
+ */
 :root {
-  --bg: #f7f4ee;
-  --surface: #fffdf9;
-  --text: #24221f;
-  --muted: #6d6860;
-  --line: #e2ddd3;
-  --accent: #6b4f2a;
+  /* paper and ink */
+  --bg: #f3efe6; /* the desk, behind the panes */
+  --surface: #fbf8f1; /* a page */
+  --surface-2: #f6f2e8; /* bars, wells, hovered rows */
+  --text: #23251f;
+  --muted: #6b6a60;
+  --line: #e2dccd;
+  --line-strong: #cfc7b4;
+
+  /* green */
+  --accent: #2f4a36;
+  --accent-hover: #3b5b43;
+  --accent-soft: #e3e9da; /* sage: selected rows, quotes */
+  --highlight: #d6e2c8; /* sage: a passage you jumped to or marked */
+  --accent-ink: #2f4a36; /* green text on paper */
+  --on-accent: #f7f4ec; /* text on a green button */
+
+  /* states */
+  --success: #3f7a4c;
+  --warning: #9a6411;
+  --warning-bg: #fbf1dc;
   --danger: #9b2c2c;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ai: #5a6f8c;
+  --link: #2f5a3c;
+
+  /* type */
+  --serif:
+    "EB Garamond Variable", "EB Garamond", "Iowan Old Style", "Palatino Linotype", Palatino,
+    Georgia, serif;
+  --sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* shape */
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+  --shadow-1: 0 1px 2px rgb(40 36 28 / 0.06), 0 1px 1px rgb(40 36 28 / 0.04);
+  --shadow-2: 0 4px 14px rgb(40 36 28 / 0.1), 0 1px 3px rgb(40 36 28 / 0.06);
+  --shadow-3: 0 12px 32px rgb(40 36 28 / 0.16), 0 2px 6px rgb(40 36 28 / 0.08);
+  --scrim: rgb(28 26 22 / 0.32);
+
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1b19;
-    --surface: #242320;
-    --text: #e9e5dd;
-    --muted: #a39d92;
-    --line: #3a3833;
-    --accent: #d2b48c;
+    --bg: #141512;
+    --surface: #1c1d19;
+    --surface-2: #23251f;
+    --text: #e8e5dc;
+    --muted: #a19e93;
+    --line: #33352e;
+    --line-strong: #44473e;
+
+    --accent: #8fb397;
+    --accent-hover: #a5c4ab;
+    --accent-soft: #26332a;
+    --highlight: #2f4535;
+    --accent-ink: #a5c4ab;
+    --on-accent: #142017;
+
+    --success: #8cc79a;
+    --warning: #e2b867;
+    --warning-bg: #2e2716;
     --danger: #e08080;
+    --ai: #9db0cc;
+    --link: #a5c4ab;
+
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 4px 14px rgb(0 0 0 / 0.45);
+    --shadow-3: 0 12px 32px rgb(0 0 0 / 0.55);
+    --scrim: rgb(0 0 0 / 0.5);
   }
 }
 
@@ -38,51 +92,136 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01"; /* Inter: single-storey a off, open digits */
 }
 
 h1,
 h2 {
   font-family: var(--serif);
   font-weight: 500;
+  letter-spacing: -0.005em;
   margin: 0 0 0.75rem;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+a {
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
 }
 
 .muted {
   color: var(--muted);
 }
 
+/* ---------------------------------------------------------------- buttons
+ * Primary (default): green. .quiet: secondary, on paper. .link: text only.
+ */
+/* Controls are always in the interface face, even inside a serif panel. */
 button {
   font: inherit;
-  padding: 0.55rem 1rem;
-  border-radius: 6px;
+  font-family: var(--sans);
+  font-weight: 500;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: var(--bg);
+  color: var(--on-accent);
   cursor: pointer;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s,
+    box-shadow 0.12s;
+}
+
+button:where(:hover:not(:disabled)) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 button:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: default;
 }
 
 button.quiet {
-  background: transparent;
+  background: var(--surface);
   color: var(--text);
   border-color: var(--line);
   padding: 0.3rem 0.75rem;
+  font-weight: 450;
+  box-shadow: var(--shadow-1);
 }
 
-input {
+button.quiet:where(:hover:not(:disabled)) {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+}
+
+button.quiet:where([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: var(--accent-ink);
+}
+
+input,
+select,
+textarea {
   font: inherit;
-  padding: 0.55rem 0.7rem;
+  font-family: var(--sans);
+  padding: 0.5rem 0.7rem;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
+  transition:
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+
+:where(input, select, textarea):hover {
+  border-color: var(--line-strong);
+}
+
+:where(input, select, textarea):focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  outline: none;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+/* Native dropdowns, drawn to match: same box as an input, a quiet chevron. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-inline-end: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%236b6a60' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+input:where([type="checkbox"], [type="radio"]) {
+  accent-color: var(--accent);
+  padding: 0;
+  box-shadow: none;
 }
 
 :focus-visible {
@@ -99,22 +238,53 @@ input {
   text-align: center;
 }
 
+/* ---------------------------------------------------------------- sign in */
 .login {
-  width: min(22rem, 90vw);
+  width: min(24rem, 90vw);
   display: grid;
   gap: 1rem;
   text-align: left;
-  padding: 2rem;
+  padding: 2.25rem 2.25rem 2rem;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.login-brand {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.35rem;
+  margin-bottom: 0.75rem;
+  color: var(--accent-ink);
+}
+
+.login-brand h1 {
+  margin: 0.25rem 0 0;
+  font-size: 2.1rem;
+  color: var(--text);
+}
+
+.tagline {
+  margin: 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--muted);
 }
 
 .login label {
   display: grid;
   gap: 0.3rem;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
+  font-weight: 500;
   color: var(--muted);
+}
+
+.login button[type="submit"] {
+  margin-top: 0.25rem;
+  padding-block: 0.6rem;
 }
 
 .error {
@@ -133,14 +303,26 @@ input {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.6rem;
   padding: 0.5rem 1rem;
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--accent-ink);
+  --quill-shaft: var(--surface-2);
+}
+
+.brand-name {
   font-family: var(--serif);
-  font-size: 1.1rem;
+  font-size: 1.35rem;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
 }
 
 .spacer {
@@ -159,25 +341,34 @@ input {
   background: var(--surface);
 }
 
-/* The library sets the separator's flex inline, so give it an explicit size. */
+/* The library sets the separator's flex inline, so give it an explicit size.
+ * A wide grab area that draws as a hairline until it is hovered or dragged. */
 .separator {
-  background: var(--line);
-  transition: background 0.15s;
+  background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat;
+  transition: background-size 0.15s;
 }
 
 .separator[aria-orientation="vertical"] {
-  width: 6px;
+  width: 7px;
+  background-color: var(--surface);
 }
 
 .separator[aria-orientation="horizontal"] {
-  height: 6px;
+  height: 7px;
+  background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat var(--surface);
 }
 
 .separator:hover,
 .separator[data-separator="hover"],
 .separator[data-separator="active"],
 .separator:focus-visible {
-  background: var(--accent);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-size: 3px 100%;
+}
+
+.separator[aria-orientation="horizontal"]:hover,
+.separator[aria-orientation="horizontal"][data-separator="active"] {
+  background-size: 100% 3px;
 }
 
 /* ------------------------------------------------------------ sync status */
@@ -197,10 +388,11 @@ input {
 }
 
 .sync .dot {
+  flex: none;
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
-  background: #4f8a5b;
+  background: var(--success);
 }
 
 .sync[data-state="syncing"] .dot {
@@ -209,7 +401,7 @@ input {
 
 .sync[data-state="offline"] .dot,
 .sync[data-state="signed-out"] .dot {
-  background: #b7892d;
+  background: var(--warning);
 }
 
 .sync[data-state="error"] .dot {
@@ -338,13 +530,9 @@ input {
 }
 
 .editor-bar select {
-  font: inherit;
   font-size: 0.85rem;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
+  padding-block: 0.25rem;
+  padding-inline-start: 0.55rem;
 }
 
 .editor .back {
@@ -354,22 +542,31 @@ input {
 
 .title {
   width: 100%;
+  max-width: 42rem;
   border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
   background: transparent;
   font-family: var(--serif);
-  font-size: 1.9rem;
-  padding: 0.2rem 0;
-  margin-bottom: 0.5rem;
+  font-size: 2.4rem;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  padding: 0.2rem 0 0.6rem;
+  margin-bottom: 0.75rem;
 }
 
+.title:focus,
 .title:focus-visible {
   outline: none;
+  box-shadow: none;
+  border-color: var(--line-strong);
 }
 
 .prose {
   font-family: var(--serif);
-  font-size: 1.12rem;
-  line-height: 1.7;
+  font-size: 1.25rem;
+  line-height: 1.6;
   max-width: 42rem;
   min-height: 50vh;
   outline: none;
@@ -383,11 +580,55 @@ input {
   pointer-events: none;
 }
 
+.prose h2,
+.prose h3 {
+  font-family: var(--serif);
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.prose h2 {
+  font-size: 1.6rem;
+  margin: 1.6rem 0 0.5rem;
+}
+
+.prose h3 {
+  font-size: 1.3rem;
+  margin: 1.3rem 0 0.4rem;
+}
+
+.prose p {
+  margin: 0 0 0.85rem;
+}
+
+/* A list item holds a paragraph; without this every item gets paragraph spacing. */
+.prose :where(li) > p {
+  margin: 0 0 0.25rem;
+}
+
+.prose ul,
+.prose ol {
+  padding-inline-start: 1.6rem;
+  margin: 0 0 0.85rem;
+}
+
+.prose :where(li)::marker {
+  color: var(--accent-ink);
+}
+
+/* A quotation: a sage card with a green rule. */
 .prose blockquote {
-  border-left: 3px solid var(--line);
-  margin-left: 0;
-  padding-left: 1rem;
-  color: var(--muted);
+  margin: 1rem 0;
+  padding: 0.8rem 1.2rem;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent-soft);
+  font-style: italic;
+}
+
+.prose blockquote :where(p:last-child) {
+  margin-bottom: 0;
 }
 
 /* Narrow writing pane (portrait iPad, phone): list or editor, not both. */
@@ -424,7 +665,7 @@ input {
 }
 
 .device-check::backdrop {
-  background: rgb(0 0 0 / 0.3);
+  background: var(--scrim);
 }
 
 .device-check ul {
@@ -453,11 +694,11 @@ input {
 }
 
 .device-check li[data-ok="true"] .mark {
-  color: #4f8a5b;
+  color: var(--success);
 }
 
 .device-check li[data-ok="false"] .mark {
-  color: #b7892d;
+  color: var(--warning);
 }
 
 /* ------------------------------------------------------------ reader pane */
@@ -481,18 +722,30 @@ input {
   min-width: 0;
   max-width: 100%;
   flex: 1 1 10rem;
-  padding: 0.3rem 0.4rem;
-  font: inherit;
+  padding-block: 0.35rem;
+  padding-inline-start: 0.6rem;
 }
 
+/* The text sits in a centred column of comfortable width (about 70
+ * characters); the whole pane still scrolls, so the scroll bar stays at the edge. */
 .reader-text {
   flex: 1;
   overflow: auto;
-  padding: 1.5rem 2rem 3rem;
+  padding: 1.75rem max(2rem, calc((100% - 44rem) / 2)) 3rem;
   font-family: var(--serif);
-  font-size: 1.12rem;
-  line-height: 1.65;
-  max-width: 48rem;
+  font-size: 1.28rem;
+  line-height: 1.6;
+  font-variant-numeric: oldstyle-nums;
+}
+
+/* Panels that borrow the reader's frame (shelf, marks, Ask, downloads,
+ * elsewhere) are tools, not text: interface face and size. Quoted passages
+ * inside them set the serif themselves. */
+.reader-text:where(.shelf, .marks, .ask, .elsewhere, .downloads, .search-results) {
+  font-family: var(--sans);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  font-variant-numeric: normal;
 }
 
 .reader-text[lang="hbo"] {
@@ -501,7 +754,7 @@ input {
 }
 
 .reader-heading {
-  font-size: 1.05rem;
+  font-size: 1.15rem;
   margin: 1.6rem 0 0.4rem;
 }
 
@@ -515,9 +768,12 @@ input {
 }
 
 .verse-num {
-  font-family: var(--sans, system-ui);
-  font-size: 0.62em;
-  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 0.55em;
+  font-weight: 600;
+  font-variant-numeric: lining-nums;
+  color: var(--accent-ink);
+  opacity: 0.8;
   margin-inline-end: 0.2em;
 }
 
@@ -529,7 +785,7 @@ input {
 }
 
 .page-mark {
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.7rem;
   color: var(--muted);
   border: 1px solid var(--line);
@@ -550,7 +806,7 @@ input {
   color: var(--muted);
 }
 .m-woj {
-  color: #8a2a2a;
+  color: var(--danger);
 }
 .m-divine {
   font-variant: small-caps;
@@ -567,7 +823,7 @@ input {
   margin-top: 3rem;
   padding-top: 1rem;
   border-top: 1px solid var(--line);
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.8rem;
   color: var(--muted);
   direction: ltr;
@@ -578,7 +834,7 @@ input {
 .reader-heading.h-d {
   font-weight: normal;
   font-style: italic;
-  font-size: 0.9rem;
+  font-size: 1.05rem;
   color: var(--muted);
   margin-top: -0.2rem;
 }
@@ -593,10 +849,10 @@ button.note-mark {
 
 .note-body {
   display: inline;
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.82rem;
   color: var(--muted);
-  background: var(--bg, #f6f3ec);
+  background: var(--bg);
   border-radius: 3px;
   padding: 0.1em 0.4em;
   margin: 0 0.25em;
@@ -639,13 +895,13 @@ button.note-mark {
 }
 
 .passage.target {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: var(--highlight);
   border-radius: 3px;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 0 0 2px var(--highlight);
 }
 
 .search-results {
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.95rem;
   line-height: 1.45;
 }
@@ -675,7 +931,7 @@ button.note-mark {
 
 .segmented button[aria-pressed="true"] {
   background: var(--accent);
-  color: var(--bg);
+  color: var(--on-accent);
 }
 
 .hits {
@@ -699,7 +955,7 @@ button.note-mark {
 }
 
 .hit:hover {
-  background: var(--bg, #f6f3ec);
+  background: var(--bg);
 }
 
 .hit-where {
@@ -742,8 +998,8 @@ fieldset.segmented {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
-  font-family: var(--sans, system-ui);
+  box-shadow: var(--shadow-2);
+  font-family: var(--sans);
   font-size: 0.8rem;
   direction: ltr;
 }
@@ -768,7 +1024,7 @@ fieldset.segmented {
 }
 
 .elsewhere {
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.92rem;
   line-height: 1.45;
 }
@@ -816,7 +1072,7 @@ fieldset.segmented {
 }
 
 .badge-public_domain_candidate {
-  background: color-mix(in srgb, #4f8a5b 18%, transparent);
+  background: color-mix(in srgb, var(--success) 18%, transparent);
 }
 
 .badge-unverified {
@@ -906,8 +1162,8 @@ button.swatch[aria-pressed="true"] {
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: 10px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
-  font-family: var(--sans, system-ui);
+  box-shadow: var(--shadow-3);
+  font-family: var(--sans);
   font-size: 0.9rem;
 }
 .mark-editor-head {
@@ -933,21 +1189,21 @@ button.swatch[aria-pressed="true"] {
   justify-content: space-between;
 }
 button.danger {
-  color: #b3261e;
+  color: var(--danger);
   background: transparent;
-  border: 1px solid color-mix(in srgb, #b3261e 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
 }
 .badge {
   font-size: 0.72rem;
   padding: 0.05rem 0.4rem;
   border-radius: 999px;
-  background: color-mix(in srgb, #e2a400 25%, transparent);
+  background: color-mix(in srgb, var(--warning) 25%, transparent);
   color: var(--text);
   margin-left: 0.3rem;
 }
 
 .marks {
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.95rem;
 }
 .marks h4 {
@@ -1078,7 +1334,7 @@ button.danger {
 }
 .tool-italic {
   font-style: italic;
-  font-family: Georgia, serif;
+  font-family: var(--serif);
 }
 
 /* ------------------------------------------------------------ versions */
@@ -1141,7 +1397,7 @@ button.danger {
   padding: 0.5rem 0.7rem;
   margin-bottom: 0.5rem;
   border-left: 3px solid var(--line);
-  font-family: var(--serif, Georgia, serif);
+  font-family: var(--serif);
 }
 .version-text p {
   margin: 0 0 0.5rem;
@@ -1158,7 +1414,7 @@ button.danger {
 
 /* ------------------------------------------------------------ offline downloads */
 .downloads {
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.95rem;
 }
 .downloads h4 {
@@ -1651,7 +1907,7 @@ sup.cite.ProseMirror-selectednode {
 }
 
 .cite-source::backdrop {
-  background: rgb(0 0 0 / 0.3);
+  background: var(--scrim);
 }
 
 .cite-source h2 {
@@ -1766,8 +2022,8 @@ sup.cite.ProseMirror-selectednode {
 }
 
 .cstate-ok {
-  color: #3f7a4c;
-  border-color: color-mix(in srgb, #3f7a4c 45%, transparent);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
 }
 
 .cstate-todo {
@@ -1775,18 +2031,9 @@ sup.cite.ProseMirror-selectednode {
 }
 
 .cstate-warn {
-  color: #9a6411;
-  border-color: color-mix(in srgb, #b7892d 55%, transparent);
-  background: color-mix(in srgb, #b7892d 10%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  .cstate-ok {
-    color: #8cc79a;
-  }
-  .cstate-warn {
-    color: #e2b867;
-  }
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 55%, transparent);
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
 }
 
 .citation-review h2 {
@@ -1939,7 +2186,7 @@ button.outline-name:hover {
 }
 
 .status-complete {
-  color: #3f7a4c;
+  color: var(--success);
 }
 
 .outline-actions {
@@ -2063,8 +2310,8 @@ button.link {
 .pdf-sheet {
   position: relative;
   width: 100%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  background: #fff; /* a scanned page is white in either theme */
+  box-shadow: var(--shadow-1);
   cursor: pointer;
 }
 
@@ -2095,7 +2342,7 @@ button.link {
 
 /* Text recognition's uncertain passages (3.2). */
 .reader-text .ocr-doubt {
-  text-decoration: underline wavy color-mix(in srgb, #c0392b 55%, transparent);
+  text-decoration: underline wavy color-mix(in srgb, var(--danger) 55%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.25em;
 }
@@ -2125,7 +2372,7 @@ button.link {
   margin: 0;
   overflow-x: auto;
   background: #fff;
-  border: 1px solid var(--line, #ddd);
+  border: 1px solid var(--line);
 }
 .check-crop canvas {
   display: block;
@@ -2135,7 +2382,7 @@ button.link {
 .check-edit textarea {
   width: 100%;
   font: inherit;
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--serif);
   line-height: 1.5;
 }
 .check-actions {
@@ -2154,15 +2401,15 @@ button.link {
 .check-history blockquote {
   margin: 0.25rem 0;
   padding-left: 0.75rem;
-  border-left: 3px solid var(--line, #ddd);
+  border-left: 3px solid var(--line);
   white-space: pre-wrap;
 }
 .check-history ol {
   padding-left: 1.25rem;
 }
 .mark-review {
-  border: 1px solid #e0b04c;
-  background: #fff8e6;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+  background: var(--warning-bg);
   padding: 0.5rem;
   border-radius: 4px;
   margin: 0.5rem 0;
@@ -2180,7 +2427,7 @@ button.link {
 .shelf-reread {
   margin-top: 0.5rem;
   padding: 0.5rem;
-  border: 1px solid var(--line, #ddd);
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 .shelf-reread p {
@@ -2198,7 +2445,7 @@ button.link {
 .quality td {
   text-align: left;
   padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--line, #ddd);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 .quality thead th {
@@ -2209,7 +2456,7 @@ button.link {
   font-weight: normal;
 }
 .quality .quality-warn {
-  color: #9a5b00;
+  color: var(--warning);
   font-weight: 600;
 }
 .quality tbody th {
@@ -2230,7 +2477,7 @@ button.link {
   display: none;
 }
 .ask {
-  font-family: var(--sans, system-ui);
+  font-family: var(--sans);
   font-size: 0.95rem;
   line-height: 1.5;
   display: flex;
@@ -2244,8 +2491,8 @@ button.link {
   margin: 1rem 0 0.4rem;
 }
 .ask-answer {
-  border-left: 3px dashed var(--ai, #5a6f8c);
-  background: color-mix(in srgb, var(--ai, #5a6f8c) 7%, transparent);
+  border-left: 3px dashed var(--ai);
+  background: color-mix(in srgb, var(--ai) 7%, transparent);
   border-radius: 0 6px 6px 0;
   padding: 0.5rem 0.8rem;
   margin-bottom: 0.8rem;
@@ -2265,16 +2512,16 @@ button.link {
   vertical-align: super;
   padding: 0 0.25em;
   margin: 0 0.1em;
-  border: 1px solid var(--ai, #5a6f8c);
+  border: 1px solid var(--ai);
   border-radius: 4px;
   background: none;
-  color: var(--ai, #5a6f8c);
+  color: var(--ai);
   line-height: 1.2;
 }
 .ask-marker.unsupported,
 .badge.unsupported {
-  border-color: #b3261e;
-  color: #b3261e;
+  border-color: var(--danger);
+  color: var(--danger);
   border-style: dashed;
 }
 .ask-evidence {
@@ -2283,7 +2530,7 @@ button.link {
   margin: 0 0 0.4rem;
 }
 .ask-evidence li.focused .hit {
-  outline: 2px solid var(--ai, #5a6f8c);
+  outline: 2px solid var(--ai);
 }
 .ask-form {
   display: flex;
@@ -2306,8 +2553,8 @@ button.link {
   padding-left: 1.2rem;
 }
 .ai-text {
-  background: color-mix(in srgb, #5a6f8c 12%, transparent);
-  border-bottom: 1px dashed #5a6f8c;
+  background: color-mix(in srgb, var(--ai) 12%, transparent);
+  border-bottom: 1px dashed var(--ai);
 }
 
 /* AI usage and limits (4.3). */
