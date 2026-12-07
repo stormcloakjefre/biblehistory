@@ -216,3 +216,34 @@ During local development the same command is:
 ```bash
 pnpm --filter @rlw/importers run import all
 ```
+
+## 8. Semantic search
+
+Search finds passages by meaning as well as by their words (milestone 4.1).
+The embedding model (multilingual-e5-small, about 130 MB) runs inside the
+API and is downloaded into the `models` volume the first time it is needed,
+so the server must be able to reach huggingface.co then.
+
+After importing texts, embed the shared library once:
+
+```bash
+docker compose exec api node dist/embed.js
+```
+
+It does only the editions that are new or changed since the last run, one
+edition at a time, so it can be stopped and run again. The whole initial
+library takes a few hours on a small server (about 25 chunks a second on
+four cores; the KJV is 4,389 chunks). Your own uploads are embedded by the
+API in the background after each upload, correction or re-read.
+
+To turn semantic search off (for a very small server), set `EMBEDDINGS=off`
+for the `api` service; search then works by words only.
+
+During local development:
+
+```bash
+pnpm --filter @rlw/api embed
+```
+
+On a machine whose outbound traffic goes through a proxy, Node needs
+`NODE_USE_ENV_PROXY=1` to download the model.

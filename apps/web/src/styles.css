@@ -2215,3 +2215,9 @@ button.link {
 .quality tbody th {
   min-width: 8rem;
 }
+
+/* Search hits found by meaning (4.1). */
+.hit-meaning {
+  margin-left: 0.4rem;
+  font-weight: normal;
+}

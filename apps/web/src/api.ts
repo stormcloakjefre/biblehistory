@@ -152,6 +152,10 @@ export interface SearchHit {
   section_ref: string | null;
   parent_label: string | null;
   snippet: string;
+  /** How it was found (4.1): by its words, by meaning, or both. Absent offline. */
+  match?: 'words' | 'meaning' | 'both';
+  /** For a match by meaning: the last passage of the stretch it covers. */
+  end_passage_key?: string | null;
 }
 
 export const searchLibrary = (q: string, editionId?: string) =>

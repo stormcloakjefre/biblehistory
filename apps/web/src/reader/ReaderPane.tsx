@@ -772,10 +772,16 @@ function SearchResults({
 }) {
   const current = editions.find((e) => e.id === editionId);
   const total = Object.values(state.counts).reduce((a, b) => a + b, 0);
+  const related = (state.hits ?? []).filter((h) => h.match === 'meaning').length;
   const where = (h: SearchHit) => {
     if (h.section_ref && /^[1-4]?[A-Z][A-Za-z]*\.\d+$/.test(h.section_ref)) {
       const verse = h.passage_key.split('.').at(-1);
-      return `${h.parent_label ?? ''} ${h.section_label ?? ''}${h.kind === 'verse' ? `:${verse}` : ''}`.trim();
+      // A match by meaning covers several verses (its chunk): show them all.
+      const end = h.end_passage_key?.split('.');
+      const sameChapter =
+        end && end.slice(0, -1).join('.') === h.passage_key.split('.').slice(0, -1).join('.');
+      const to = end ? (sameChapter ? `–${end.at(-1)}` : ` – ${end.slice(1).join(':')}`) : '';
+      return `${h.parent_label ?? ''} ${h.section_label ?? ''}${h.kind === 'verse' ? `:${verse}${to}` : ''}`.trim();
     }
     return [h.parent_label, h.section_label].filter(Boolean).join(' › ');
   };
@@ -810,8 +816,11 @@ function SearchResults({
         <>
           <p className="muted search-count">
             {state.offline && 'Offline, in downloaded editions: '}
-            {total} passage{total === 1 ? '' : 's'}
+            {total === 0
+              ? 'No passage has these words'
+              : `${total} passage${total === 1 ? '' : 's'} with these words`}
             {total > state.hits.length ? `; the ${state.hits.length} best matches` : ''}
+            {related > 0 && `; ${related} related in meaning`}
             {state.scope === 'library' && Object.keys(state.counts).length > 1 && (
               <>
                 {' '}
@@ -832,6 +841,14 @@ function SearchResults({
                   <span className="hit-where">
                     {state.scope === 'library' && <strong>{h.abbreviation} </strong>}
                     {where(h)}
+                    {h.match === 'meaning' && (
+                      <span
+                        className="badge hit-meaning"
+                        title="Found by meaning: it may not contain your words"
+                      >
+                        related
+                      </span>
+                    )}
                   </span>
                   <span className="hit-text">
                     <Snippet text={h.snippet} />

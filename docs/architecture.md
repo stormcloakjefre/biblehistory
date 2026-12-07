@@ -1272,6 +1272,42 @@ suggestions, provider adapters (Groq free tier → Claude Haiku 5.5, per §6.6),
 per-user monthly limits and usage page, owner's limit settings.
 *Depends on Phases 1–2; best after 3 so scanned material is included.*
 
+This is the last phase of the plan; the MVP criteria below were met by
+Phases 1–2. It is built in four milestones:
+
+| Milestone | Scope |
+|---|---|
+| 4.1 Semantic search | Chunks along passage boundaries, local embeddings, hybrid (words + meaning) search |
+| 4.2 Ask | Grounded answers with an evidence panel and server-side quotation checks; Groq free tier, then Claude Haiku |
+| 4.3 Usage and limits | Each user's usage page; the owner's limit settings |
+| 4.4 Research tools | Compare authors on a passage, summarise a section, project-aware suggestions, Insert with AI provenance |
+
+*Built in 4.1 (semantic search):* the embedding model is
+multilingual-e5-small (384 dimensions, ~130 MB quantised), run in the API
+process with transformers.js, so embeddings cost nothing and no text leaves
+the server. It was chosen by measurement: on a small set of Gospel
+questions it found the right passage first as often as bge-m3 (560 MB,
+3.5× slower) and more often than multilingual-e5-base, and it runs at
+about 25 chunks a second on four cores (the KJV, 4,389 chunks, in three
+minutes). Chunks are runs of passages of about 1,000 characters
+(`chunkPassages` in `@rlw/core`), never splitting a passage or crossing a
+section, and a heading starts one; smaller chunks did not retrieve better.
+Each chunk has a content hash, so after a correction or a re-read only the
+chunks that changed are embedded again; `ai.chunk_state` records which text
+version, chunker and model an edition was indexed from (migration 0015,
+with the HNSW index for model 1). The shared library is embedded once with
+`pnpm --filter @rlw/api embed` (or `node dist/embed.js` in the container);
+users' uploads are embedded by the API in the background, as their owner,
+under row-level security. Search is hybrid by default: the full-text hits
+and the nearest chunks are fused by reciprocal rank (k = 60); a chunk that
+contains word hits strengthens them, and one that does not is shown by its
+first passage, as the range of passages it covers, labelled **related**.
+Only the ten closest such chunks within 0.03 of the best similarity are
+kept (the model's scores sit close together), and in a whole-library
+search one edition gives at most eight hits. `mode=words` gives the old
+search; `EMBEDDINGS=off` turns semantic search off. The model is
+downloaded into `MODEL_DIR` (a volume) the first time it is used.
+
 ### MVP acceptance criteria → where they are met
 
 | # | Criterion | Milestone |

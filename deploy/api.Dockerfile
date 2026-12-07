@@ -19,7 +19,7 @@ COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/dist ./dist
 COPY db/migrations ./db/migrations
 # Named volumes take this ownership when first created.
-RUN mkdir -p /data/library && chown node:node /data/library
+RUN mkdir -p /data/library /data/models && chown node:node /data/library /data/models
 USER node
 EXPOSE 3000
 CMD ["node", "dist/server.js"]
