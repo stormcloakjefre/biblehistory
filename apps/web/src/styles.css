@@ -3419,3 +3419,63 @@ button.link {
     font-size: 0.92rem;
   }
 }
+
+/* ---------------------------------------------------------------- pages
+ * Page mode: the section laid out in columns the width of the page (two
+ * facing pages on a wide screen), turned by sliding the box sideways.
+ * The frame does not scroll; the text's box only moves when a page turns. */
+.reader-text.paged {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.reader-text.paged.spread {
+  padding-inline: max(3rem, calc((100% - 92rem) / 2));
+}
+.page-flow {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  column-width: var(--col-w, 44rem);
+  column-gap: var(--col-gap, 4rem);
+  column-fill: auto;
+  /* Selection should not drag the box sideways. */
+  overscroll-behavior: contain;
+}
+.page-flow p,
+.page-flow li {
+  orphans: 2;
+  widows: 2;
+}
+.page-flow h1,
+.page-flow h2,
+.page-flow h3,
+.page-flow .reader-title,
+.page-flow .passage-heading {
+  break-inside: avoid;
+  break-after: avoid;
+}
+.spread .page-flow {
+  column-rule: 1px solid var(--line);
+}
+.page-turn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 0.35rem 0 0.6rem;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.page-turn .page-count {
+  min-width: 7rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.reading-mode {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 0.6rem;
+}

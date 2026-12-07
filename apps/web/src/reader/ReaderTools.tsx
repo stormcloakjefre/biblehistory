@@ -1,6 +1,7 @@
 import { ALargeSmall, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Menu } from '../Menu.tsx';
+import type { useReadingMode } from './paging.ts';
 
 /** Reading sizes, as a factor of the default; one is remembered per device. */
 const SIZES = [0.85, 0.92, 1, 1.1, 1.22, 1.36, 1.5];
@@ -24,8 +25,17 @@ export function useTextSize() {
   return { scale: SIZES[step] ?? 1, step, set };
 }
 
-/** The "Aa" control: smaller, larger, back to the default. Stays open while adjusting. */
-export function TextSizeMenu({ size }: { size: ReturnType<typeof useTextSize> }) {
+/**
+ * The "Aa" control: smaller, larger, back to the default; and pages or
+ * scrolling. Stays open while adjusting.
+ */
+export function TextSizeMenu({
+  size,
+  reading,
+}: {
+  size: ReturnType<typeof useTextSize>;
+  reading: ReturnType<typeof useReadingMode>;
+}) {
   const { step, set } = size;
   return (
     <Menu
@@ -35,45 +45,65 @@ export function TextSizeMenu({ size }: { size: ReturnType<typeof useTextSize> })
       button={<ALargeSmall size={20} aria-hidden="true" />}
     >
       {() => (
-        <div className="text-size-row">
-          <button
-            type="button"
-            role="menuitem"
-            className="quiet icon-button"
-            aria-label="Smaller text"
-            disabled={step === 0}
-            onClick={() => set(step - 1)}
-          >
-            <Minus size={16} aria-hidden="true" />
-          </button>
-          <span className="text-size-steps" aria-hidden="true">
-            {SIZES.map((s, i) => (
-              <span key={s} className="size-step" data-on={i <= step || undefined} />
-            ))}
-          </span>
-          <button
-            type="button"
-            role="menuitem"
-            className="quiet icon-button"
-            aria-label="Larger text"
-            disabled={step === SIZES.length - 1}
-            onClick={() => set(step + 1)}
-          >
-            <Plus size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="quiet text-size-reset"
-            disabled={step === DEFAULT}
-            onClick={() => set(DEFAULT)}
-          >
-            Reset
-          </button>
-          <span className="visually-hidden" role="status">
-            Text size {Math.round((SIZES[step] ?? 1) * 100)}%
-          </span>
-        </div>
+        <>
+          <div className="text-size-row">
+            <button
+              type="button"
+              role="menuitem"
+              className="quiet icon-button"
+              aria-label="Smaller text"
+              disabled={step === 0}
+              onClick={() => set(step - 1)}
+            >
+              <Minus size={16} aria-hidden="true" />
+            </button>
+            <span className="text-size-steps" aria-hidden="true">
+              {SIZES.map((s, i) => (
+                <span key={s} className="size-step" data-on={i <= step || undefined} />
+              ))}
+            </span>
+            <button
+              type="button"
+              role="menuitem"
+              className="quiet icon-button"
+              aria-label="Larger text"
+              disabled={step === SIZES.length - 1}
+              onClick={() => set(step + 1)}
+            >
+              <Plus size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="quiet text-size-reset"
+              disabled={step === DEFAULT}
+              onClick={() => set(DEFAULT)}
+            >
+              Reset
+            </button>
+            <span className="visually-hidden" role="status">
+              Text size {Math.round((SIZES[step] ?? 1) * 100)}%
+            </span>
+          </div>
+          <fieldset className="segmented reading-mode" aria-label="Reading">
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={reading.mode === 'pages'}
+              onClick={() => reading.set('pages')}
+            >
+              Pages
+            </button>
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={reading.mode === 'scroll'}
+              onClick={() => reading.set('scroll')}
+            >
+              Scroll
+            </button>
+          </fieldset>
+        </>
       )}
     </Menu>
   );
@@ -81,19 +111,27 @@ export function TextSizeMenu({ size }: { size: ReturnType<typeof useTextSize> })
 
 /**
  * A hairline that fills as the section is read. It follows the scroll
- * directly, without re-rendering the text.
+ * (down, or across the pages) directly, without re-rendering the text.
  */
-export function ReadingProgress({ root }: { root: HTMLElement | null }) {
+export function ReadingProgress({
+  root,
+  across = false,
+}: {
+  root: HTMLElement | null;
+  across?: boolean;
+}) {
   const bar = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!root) return;
     let frame = 0;
     const update = () => {
       frame = 0;
-      const max = root.scrollHeight - root.clientHeight;
+      const max = across
+        ? root.scrollWidth - root.clientWidth
+        : root.scrollHeight - root.clientHeight;
       // Nothing to scroll: nothing to show.
       bar.current?.parentElement?.toggleAttribute('data-idle', max <= 4);
-      const share = max > 4 ? root.scrollTop / max : 0;
+      const share = max > 4 ? (across ? root.scrollLeft : root.scrollTop) / max : 0;
       bar.current?.style.setProperty('--progress', String(Math.min(1, Math.max(0, share))));
     };
     const onScroll = () => {
@@ -108,7 +146,7 @@ export function ReadingProgress({ root }: { root: HTMLElement | null }) {
       resize.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [root]);
+  }, [root, across]);
   return (
     <div className="reader-progress" aria-hidden="true">
       <span ref={bar} />
