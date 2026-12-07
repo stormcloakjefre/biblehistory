@@ -1,9 +1,11 @@
+import type { CitationKind } from '@rlw/core';
 import { type AnchorDraft, bookByOsis, makeAnchor, type PassagePoint } from '@rlw/core';
 import { rangeToPassageRange } from '@rlw/core/dom';
 import { useEffect, useState } from 'react';
 import type { Edition, Passage } from '../api.ts';
 import type { AnchorInput } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { insertCitation, useActiveEditor } from '../writing/activeEditor.ts';
 
 interface Selected {
   text: string;
@@ -81,6 +83,7 @@ export function SelectionBar({
   const styles = useStoreQuery(() => store.study.styles(), []);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [copied, setCopied] = useState(false);
+  const editor = useActiveEditor();
 
   useEffect(() => {
     if (!root) return;
@@ -172,6 +175,15 @@ export function SelectionBar({
     done();
   };
 
+  /** Cite the selection in the open document: the citation keeps this exact place. */
+  const cite = async (kind: CitationKind) => {
+    if (!selected || !editor) return;
+    const input = anchorInput(selected);
+    const id = await store.study.citeLibrary(input, kind);
+    insertCitation(editor, id, kind, input.exact);
+    done();
+  };
+
   if (!selected) return null;
   const copy = async () => {
     const text = `“${selected.text}” (${selected.reference})`;
@@ -210,6 +222,34 @@ export function SelectionBar({
       <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={copy}>
         {copied ? 'Copied' : 'Copy with reference'}
       </button>
+      {editor && (
+        <fieldset className="cite-actions" aria-label="Cite in your document">
+          <button
+            type="button"
+            title="Insert the words with a footnote"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void cite('quotation')}
+          >
+            Quote
+          </button>
+          <button
+            type="button"
+            title="Insert a footnote to this passage"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void cite('reference')}
+          >
+            Cite
+          </button>
+          <button
+            type="button"
+            title="Insert a footnote for your paraphrase of this passage"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void cite('paraphrase')}
+          >
+            Paraphrase
+          </button>
+        </fieldset>
+      )}
     </div>
   );
 }

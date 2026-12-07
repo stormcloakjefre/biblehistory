@@ -690,6 +690,30 @@ never typed. Examples:
 Version 1 has one consistent house format. Later, CSL styles (citeproc-js)
 use `edition.csl`, which is stored from day one.
 
+**Sources outside the library (built in 2.1).** Not everything a writer
+quotes is in the library: a book on their own shelf, a journal article, a web
+page, a sermon they heard. They describe it once (`writing.source`: kind,
+title, author, editor, translator, container, publisher, place, date,
+volume, issue, pages, URL and access date, DOI, ISBN, a private note) and can
+cite it again. Such a citation has `source_id` instead of `anchor_id`
+(exactly one of the two, a database check) and a typed `locator` ("p. 34").
+Its footnote is generated in the same house format, so every borrowed word in
+the writing says where it came from, in or out of the library. A quotation
+from outside the library keeps the words as the writer entered them; the app
+cannot check them against a text it does not hold, and the export's
+`SOURCES.md` says so.
+
+*Built in 2.1:* migration 0010 (`writing.source`; `citation.source_id`,
+`locator`, `updated_at`, `deleted_at`), both synced like the reading layer.
+In the reader, a selection offers **Quote**, **Cite** and **Paraphrase** into
+the open document; the server stores a library quotation's words from the
+anchor itself, never from what the device sent. In the editor, **Cite
+source…** cites a source outside the library. Footnote numbers are a CSS
+counter and the notes list under the editor; a note opens its passage in the
+reader (scrolled to and flashed) or can be corrected. Export writes Pandoc
+footnotes and adds the outside sources to `SOURCES.md` and
+`sources.csl.json`. Verification and stale detection are 2.2.
+
 **Integrity rules.**
 
 | Rule | Mechanism |

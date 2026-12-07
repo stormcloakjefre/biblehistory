@@ -2,7 +2,8 @@
  * ProseMirror JSON (the editor's document) as Markdown, for export (1.6).
  * Covers what the editor makes: headings, paragraphs, bullet and numbered
  * lists, quotations, code, rules and line breaks, with bold, italic, strike,
- * code and links. Anything else keeps its text.
+ * code and links. Citations become Pandoc footnotes ([^1]) when a formatter
+ * is given (2.1). Anything else keeps its text.
  */
 import type { PMNode } from './ydoc.ts';
 
@@ -14,9 +15,27 @@ const escapeLineStart = (s: string) =>
     .replace(/^(\s*)(\d+)([.)]\s)/, '$1$2\\$3')
     .replace(/^(\s*)(#{1,6}\s|[-+]\s|>|={3,}|-{3,})/, '$1\\$2');
 
+export interface MarkdownOptions {
+  /** The footnote text (Markdown) of a citation, by its id; null leaves it out. */
+  footnote?: (citationId: string) => string | null;
+}
+
+/** State of one conversion (it runs synchronously, start to end). */
+let opts: MarkdownOptions = {};
+let notes: string[] = [];
+
 function inline(nodes: PMNode[] = []): string {
   let out = '';
   for (const n of nodes) {
+    if (n.type === 'citation') {
+      const id = n.attrs?.citationId;
+      const text = typeof id === 'string' && opts.footnote ? opts.footnote(id) : null;
+      if (text) {
+        notes.push(text);
+        out += `[^${notes.length}]`;
+      }
+      continue;
+    }
     if (n.type === 'hardBreak') {
       out += '  \n';
       continue;
@@ -96,7 +115,16 @@ function blocks(nodes: PMNode[] = [], sep = '\n\n'): string {
     .join(sep);
 }
 
-export function proseMirrorToMarkdown(doc: PMNode): string {
-  const md = block(doc).trim();
-  return md ? `${md}\n` : '';
+export function proseMirrorToMarkdown(doc: PMNode, options: MarkdownOptions = {}): string {
+  opts = options;
+  notes = [];
+  try {
+    let md = block(doc).trim();
+    if (notes.length)
+      md += `\n\n${notes.map((t, i) => `[^${i + 1}]: ${t.replace(/\s*\n\s*/g, ' ')}`).join('\n')}`;
+    return md ? `${md}\n` : '';
+  } finally {
+    opts = {};
+    notes = [];
+  }
 }

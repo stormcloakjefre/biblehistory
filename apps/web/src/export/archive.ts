@@ -19,11 +19,18 @@
  * Downloaded files never contain whole texts from the library, only your own
  * writing and the passages you marked.
  */
-import { type PMNode, proseMirrorToMarkdown } from '@rlw/core';
+import {
+  formatCitation,
+  type PMNode,
+  proseMirrorToMarkdown,
+  runsToMarkdown,
+  sourceToCsl,
+} from '@rlw/core';
 import { strToU8, zipSync } from 'fflate';
 import type { Edition } from '../api.ts';
 import type { DocumentSummary, Store } from '../local/store.ts';
-import type { Mark, Project, ProjectItem } from '../local/study.ts';
+import type { Citation, Mark, Project, ProjectItem, Source } from '../local/study.ts';
+import { citationParts } from '../writing/citationParts.ts';
 
 export interface ExportInput {
   documents: (DocumentSummary & { body: PMNode })[];
@@ -31,6 +38,9 @@ export interface ExportInput {
   placements: ProjectItem[];
   marks: (Mark & { prefix: string; suffix: string })[];
   editions: Edition[];
+  /** Citations in the writing, and the writer's sources outside the library (2.1). */
+  citations?: Citation[];
+  sources?: Source[];
   exportedAt: Date;
   account: string;
 }
@@ -70,6 +80,24 @@ function frontMatter(fields: Record<string, string | null | undefined>): string 
   return `---\n${lines.join('\n')}\n---\n\n`;
 }
 
+/** The footnote (Markdown) of each citation, by id. */
+export function footnoteText(
+  citations: Citation[],
+  sources: Source[],
+  editions: Edition[],
+): (id: string) => string | null {
+  const editionById = new Map(editions.map((e) => [e.id, e]));
+  const sourceById = new Map(sources.map((s) => [s.id, s]));
+  const citationById = new Map(citations.map((c) => [c.id, c]));
+  return (id) => {
+    const c = citationById.get(id);
+    if (!c) return null;
+    const source = c.source_id ? (sourceById.get(c.source_id) ?? null) : null;
+    const edition = c.edition_id ? (editionById.get(c.edition_id) ?? null) : null;
+    return runsToMarkdown(formatCitation(citationParts(c, source, edition)));
+  };
+}
+
 /** Every file of the archive, by path. */
 export function buildArchiveFiles(input: ExportInput): Map<string, string> {
   const files = new Map<string, string>();
@@ -94,6 +122,9 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
     });
   }
 
+  const editionById = new Map(input.editions.map((e) => [e.id, e]));
+  const footnote = footnoteText(input.citations ?? [], input.sources ?? [], input.editions);
+
   // ------------------------------------------------------------- writing
   const docPaths = new Map<string, string>();
   for (const d of input.documents) {
@@ -108,7 +139,7 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
       project ? `writing/${safeName(project.title, 'Series')}/${name}` : `writing/${name}`,
     );
     docPaths.set(d.id, path);
-    const body = proseMirrorToMarkdown(d.body);
+    const body = proseMirrorToMarkdown(d.body, { footnote });
     files.set(
       path,
       frontMatter({
@@ -128,8 +159,15 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
   }
 
   // ---------------------------------------------------------- the sources
-  const editionById = new Map(input.editions.map((e) => [e.id, e]));
-  const cited = [...new Set(input.marks.map((m) => m.edition_id))];
+  const cited = [
+    ...new Set([
+      ...input.marks.map((m) => m.edition_id),
+      ...(input.citations ?? []).flatMap((c) => (c.edition_id ? [c.edition_id] : [])),
+    ]),
+  ];
+  const outside = (input.sources ?? []).filter(
+    (s) => !(s as { deleted_at?: string | null }).deleted_at,
+  );
   const sourceName = (id: string) => {
     const e = editionById.get(id);
     return e
@@ -164,8 +202,8 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
   files.set('highlights-and-bookmarks.md', marksMd);
 
   // ---------------------------------------------------- sources and licences
-  let sources = `# Sources and licences\n\nThe texts your highlights and bookmarks quote, and what quoting them requires.\n\n`;
-  if (cited.length === 0) sources += 'No sources quoted yet.\n';
+  let sources = `# Sources and licences\n\nThe texts your highlights, bookmarks and citations quote, and what quoting them requires.\n\n`;
+  if (cited.length === 0 && outside.length === 0) sources += 'No sources quoted yet.\n';
   for (const id of cited) {
     const e = editionById.get(id);
     sources += `## ${sourceName(id)}\n\n`;
@@ -191,10 +229,21 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
     if (e.text_locked) sources += 'Its licence forbids altering the text: quote it exactly.\n\n';
     if (e.source_url) sources += `Source: ${e.source_url}\n\n`;
   }
+  if (outside.length) {
+    sources +=
+      '## Sources outside the library\n\nBooks, articles, pages and talks you cited from elsewhere, as you described them. Their rights were not checked here: before publishing, make sure your quotations are short and credited, or that you have permission.\n\n';
+    for (const s of outside) {
+      const line = runsToMarkdown(
+        formatCitation({ kind: 'reference', target: { type: 'source', source: s } }),
+      );
+      sources += `- ${line}${s.note ? ` (${s.note})` : ''}\n`;
+    }
+    sources += '\n';
+  }
   files.set('SOURCES.md', sources);
 
   // ------------------------------------------------------------ CSL-JSON
-  const csl = cited.flatMap((id) => {
+  const csl: Record<string, unknown>[] = cited.flatMap((id) => {
     const e = editionById.get(id);
     if (!e) return [];
     return [
@@ -212,6 +261,7 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
       },
     ];
   });
+  for (const s of outside) csl.push(sourceToCsl(s.id, s));
   files.set('sources.csl.json', `${JSON.stringify(csl, null, 2)}\n`);
 
   // ------------------------------------------------------------- JSON-LD
@@ -345,6 +395,8 @@ export async function gatherExport(
       suffix: anchors.get(m.anchor_id)?.suffix ?? '',
     })),
     editions,
+    citations: await store.study.citations(),
+    sources: await store.db.query<Source>('select * from source'),
     exportedAt: new Date(),
     account,
   };

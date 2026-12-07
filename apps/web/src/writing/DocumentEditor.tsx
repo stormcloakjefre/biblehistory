@@ -7,8 +7,12 @@ import type * as Y from 'yjs';
 import { downloadMarkdown } from '../export/ExportDialog.tsx';
 import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../local/store.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { setActiveEditor } from './activeEditor.ts';
 import { BlockIds } from './blockIds.ts';
+import { CiteSource } from './CiteSource.tsx';
+import { CitationNode } from './citationNode.ts';
 import { KIND_LABELS } from './DocumentList.tsx';
+import { Footnotes } from './Footnotes.tsx';
 import { Present } from './Present.tsx';
 import { Versions } from './Versions.tsx';
 
@@ -234,17 +238,41 @@ function Body({
         Collaboration.configure({ document: doc }),
         Placeholder.configure({ placeholder: 'Start writing…' }),
         BlockIds,
+        CitationNode,
       ],
       editorProps: { attributes: { class: 'prose', 'aria-label': 'Body' } },
     },
     [doc],
   );
+  // The reader inserts citations into the open document.
+  useEffect(() => {
+    if (!editor) return;
+    setActiveEditor(editor);
+    return () => setActiveEditor(null);
+  }, [editor]);
+  const [focus, setFocus] = useState<number | null>(null);
   if (!editor) return null;
+  /** Tapping a footnote number shows its note. */
+  const onClick = (e: React.MouseEvent) => {
+    const sup = (e.target as HTMLElement).closest('sup.cite');
+    if (!sup) return;
+    const all = [...editor.view.dom.querySelectorAll('sup.cite')];
+    const n = all.indexOf(sup);
+    setFocus(n);
+    document
+      .getElementById(`note-${n + 1}`)
+      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
   return (
     <>
       <Toolbar editor={editor} />
       {versions && <Versions docId={docId} editor={editor} onClose={onCloseVersions} />}
-      <EditorContent editor={editor} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: footnote numbers are reachable from the notes list too */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above */}
+      <div onClick={onClick}>
+        <EditorContent editor={editor} />
+      </div>
+      <Footnotes editor={editor} focus={focus} />
     </>
   );
 }
@@ -273,6 +301,7 @@ function Toolbar({ editor }: { editor: Editor }) {
     ['1.', 'Numbered list', state.numbers, () => chain().toggleOrderedList().run()],
     ['“', 'Quotation', state.quote, () => chain().toggleBlockquote().run()],
   ];
+  const [citing, setCiting] = useState(false);
   return (
     <div className="toolbar" role="toolbar" aria-label="Formatting">
       {buttons.map(([text, label, active, run]) => (
@@ -289,6 +318,16 @@ function Toolbar({ editor }: { editor: Editor }) {
           {text}
         </button>
       ))}
+      <button
+        type="button"
+        className="tool tool-cite"
+        title="Cite a book, article, web page or sermon that is not in the library"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setCiting(true)}
+      >
+        Cite source…
+      </button>
+      {citing && <CiteSource editor={editor} onClose={() => setCiting(false)} />}
     </div>
   );
 }

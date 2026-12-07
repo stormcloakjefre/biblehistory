@@ -1,7 +1,8 @@
 /**
  * Pushing the reading layer (milestone 1.4): anchors, highlights, highlight
  * styles, bookmarks, tags, taggings and reading positions; and projects such
- * as sermon series with the documents in them (1.5c).
+ * as sermon series with the documents in them (1.5c); citations and the
+ * writer's own sources outside the library (2.1).
  *
  *   - Anchors are written once and never change. The database checks that
  *     the anchor's text matches the source (study.anchor_guard), and flags an
@@ -114,7 +115,60 @@ export const ProjectItemRow = z.object({
   deleted_at: tsOrNull,
 });
 
+const opt = (max: number) => text(max).nullable().default(null);
+
+/** A source outside the library, as the writer described it (2.1). */
+export const SourceRow = z.object({
+  id: z.uuid(),
+  kind: z.enum(['book', 'chapter', 'article', 'web', 'sermon', 'lecture', 'thesis', 'other']),
+  title: text(500).min(1),
+  author: opt(1000),
+  editor: opt(1000),
+  translator: opt(1000),
+  container_title: opt(500),
+  publisher: opt(300),
+  place: opt(300),
+  issued: opt(60),
+  edition: opt(60),
+  volume: opt(60),
+  issue: opt(60),
+  pages: opt(60),
+  url: opt(2000),
+  accessed: z.iso.date().nullable().default(null),
+  doi: opt(200),
+  isbn: opt(40),
+  note: opt(5000),
+  updated_at: ts,
+  deleted_at: tsOrNull,
+});
+
+/**
+ * A citation of a library passage (anchor_id) or of a source (source_id).
+ * What it points at is fixed when it is made; the rest may change.
+ */
+export const CitationRow = z
+  .object({
+    id: z.uuid(),
+    anchor_id: z.uuid().nullable().default(null),
+    source_id: z.uuid().nullable().default(null),
+    kind: z.enum(['quotation', 'paraphrase', 'reference']),
+    quoted_text: opt(20_000),
+    lead_in: opt(60),
+    comment: opt(300),
+    locator: opt(100),
+    updated_at: ts,
+    deleted_at: tsOrNull,
+  })
+  .refine((r) => (r.anchor_id === null) !== (r.source_id === null), {
+    message: 'a citation points at one library passage or one source',
+  })
+  .refine((r) => r.kind !== 'quotation' || (r.quoted_text ?? '') !== '', {
+    message: 'a quotation keeps the quoted text',
+  });
+
 export const StudyMutation = z.discriminatedUnion('table', [
+  z.object({ table: z.literal('writing.source'), op: z.literal('upsert'), row: SourceRow }),
+  z.object({ table: z.literal('writing.citation'), op: z.literal('upsert'), row: CitationRow }),
   z.object({ table: z.literal('writing.project'), op: z.literal('upsert'), row: ProjectRow }),
   z.object({
     table: z.literal('writing.project_item'),
@@ -166,6 +220,68 @@ export async function applyStudyMutation(
   m: StudyMutation,
 ): Promise<StudyResult> {
   switch (m.table) {
+    case 'writing.source': {
+      const r = m.row;
+      const done = await sql<{ id: string }>`
+        insert into writing.source as s
+               (id, user_id, kind, title, author, editor, translator, container_title,
+                publisher, place, issued, edition, volume, issue, pages, url, accessed, doi,
+                isbn, note, updated_at, deleted_at)
+        values (${r.id}, ${userId}, ${r.kind}, ${r.title}, ${r.author}, ${r.editor},
+                ${r.translator}, ${r.container_title}, ${r.publisher}, ${r.place}, ${r.issued},
+                ${r.edition}, ${r.volume}, ${r.issue}, ${r.pages}, ${r.url}, ${r.accessed},
+                ${r.doi}, ${r.isbn}, ${r.note}, least(${r.updated_at}::timestamptz, now()),
+                ${r.deleted_at})
+        on conflict (id) do update
+           set kind = excluded.kind, title = excluded.title, author = excluded.author,
+               editor = excluded.editor, translator = excluded.translator,
+               container_title = excluded.container_title, publisher = excluded.publisher,
+               place = excluded.place, issued = excluded.issued, edition = excluded.edition,
+               volume = excluded.volume, issue = excluded.issue, pages = excluded.pages,
+               url = excluded.url, accessed = excluded.accessed, doi = excluded.doi,
+               isbn = excluded.isbn, note = excluded.note, updated_at = excluded.updated_at,
+               deleted_at = excluded.deleted_at
+         where s.updated_at <= excluded.updated_at
+        returning id`.execute(tx);
+      return done.rows.length > 0 ? applied : current(tx, m.table, 'id', r.id);
+    }
+
+    case 'writing.citation': {
+      const r = m.row;
+      // Foreign keys ignore row-level security: the anchor or source must be this user's.
+      // A library quotation keeps the anchored text itself, never a typed copy.
+      const done = await sql<{ id: string }>`
+        insert into writing.citation as c
+               (id, user_id, anchor_id, source_id, kind, quoted_text, lead_in, comment,
+                locator, verification, updated_at, deleted_at)
+        select ${r.id}, ${userId}, ${r.anchor_id}, ${r.source_id}, ${r.kind},
+               case when ${r.kind} = 'quotation'
+                    then coalesce((select exact from study.anchor where id = ${r.anchor_id}),
+                                  ${r.quoted_text})
+               end,
+               ${r.lead_in}, ${r.comment}, ${r.locator},
+               case when ${r.anchor_id}::uuid is not null and exists (
+                      select 1 from study.anchor a
+                        join library.passage p on p.id in (a.start_passage_id, a.end_passage_id)
+                       where a.id = ${r.anchor_id} and p.text_status = 'ocr_unreviewed')
+                    then 'needs_verification' else 'unverified' end,
+               least(${r.updated_at}::timestamptz, now()), ${r.deleted_at}
+         where (${r.anchor_id}::uuid is null
+                or exists (select 1 from study.anchor where id = ${r.anchor_id}))
+           and (${r.source_id}::uuid is null
+                or exists (select 1 from writing.source where id = ${r.source_id}))
+        on conflict (id) do update
+           set kind = excluded.kind, quoted_text = coalesce(excluded.quoted_text, c.quoted_text),
+               lead_in = excluded.lead_in, comment = excluded.comment,
+               locator = excluded.locator, updated_at = excluded.updated_at,
+               deleted_at = excluded.deleted_at
+         where c.updated_at <= excluded.updated_at
+           and c.anchor_id is not distinct from excluded.anchor_id
+           and c.source_id is not distinct from excluded.source_id
+        returning id`.execute(tx);
+      return done.rows.length > 0 ? applied : current(tx, m.table, 'id', r.id);
+    }
+
     case 'writing.project': {
       const r = m.row;
       const done = await sql<{ id: string }>`

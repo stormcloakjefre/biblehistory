@@ -117,6 +117,70 @@ describe('export archive', () => {
     expect(csl[0]).toMatchObject({ id: 'e1', title: 'King James Version' });
   });
 
+  it('turns citations into footnotes and lists sources outside the library', () => {
+    const inp = input();
+    const body = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: '“Jesus wept.”' },
+            { type: 'citation', attrs: { citationId: 'c1' } },
+            { type: 'text', text: ' And Stott.' },
+            { type: 'citation', attrs: { citationId: 'c2' } },
+          ],
+        },
+      ],
+    };
+    (inp.documents[2] as { body: unknown }).body = body;
+    const base = {
+      quoted_text: null,
+      lead_in: null,
+      comment: null,
+      locator: null,
+      verification: 'unverified',
+      deleted_at: null,
+      label: null,
+      edition_id: null,
+      section_id: null,
+      start_passage_id: null,
+      anchor_status: null,
+      anchor_id: null,
+      source_id: null,
+    };
+    inp.citations = [
+      {
+        ...base,
+        id: 'c1',
+        kind: 'quotation',
+        anchor_id: 'a1',
+        edition_id: 'e1',
+        label: 'John 11:35, KJV',
+      },
+      { ...base, id: 'c2', kind: 'paraphrase', source_id: 's1', locator: 'p. 34' },
+    ];
+    inp.sources = [
+      {
+        id: 's1',
+        kind: 'book',
+        title: 'The Cross of Christ',
+        author: 'John Stott',
+        publisher: 'IVP',
+        issued: '1986',
+        note: null,
+        updated_at: t,
+      },
+    ];
+    const files = buildArchiveFiles(inp);
+    expect(files.get('writing/Loose note.md')).toContain(
+      '[^1]: John 11:35 (KJV).\n[^2]: John Stott, *The Cross of Christ* (IVP, 1986), p. 34.',
+    );
+    expect(files.get('SOURCES.md')).toContain('## Sources outside the library');
+    const csl = JSON.parse(files.get('sources.csl.json') ?? '');
+    expect(csl.map((c: { id: string }) => c.id)).toEqual(['e1', 's1']);
+  });
+
   it('zips under one folder and makes safe names', () => {
     const zip = unzipSync(zipArchive(new Map([['README.md', 'hi']]), 'Export'));
     expect(strFromU8(zip['Export/README.md'] ?? new Uint8Array())).toBe('hi');

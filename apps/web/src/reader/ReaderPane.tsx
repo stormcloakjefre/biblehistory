@@ -23,6 +23,7 @@ import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
+import { onOpenInReader } from './navigate.ts';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
@@ -91,6 +92,8 @@ export function ReaderPane() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
+  /** Counts jumps, so going to the same passage again scrolls and flashes again. */
+  const [jump, setJump] = useState(0);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
@@ -225,9 +228,15 @@ export function ReaderPane() {
     if (!content || !editionId || !sectionId) return;
     if (target) {
       const t = CSS.escape(target);
-      document
-        .querySelector(`.reader-text [data-key="${t}"], .reader-text [data-passage-id="${t}"]`)
-        ?.scrollIntoView({ block: 'center' });
+      const el = document.querySelector<HTMLElement>(
+        `.reader-text [data-key="${t}"], .reader-text [data-passage-id="${t}"]`,
+      );
+      el?.scrollIntoView({ block: 'center' });
+      if (jump && el) {
+        el.classList.remove('flash');
+        void el.offsetWidth; // restart the animation
+        el.classList.add('flash');
+      }
       return;
     }
     if (restored.current === sectionId) return;
@@ -238,7 +247,7 @@ export function ReaderPane() {
         .querySelector(`.reader-text [data-passage-id="${CSS.escape(p.passage_id)}"]`)
         ?.scrollIntoView({ block: 'start' });
     });
-  }, [content, target, editionId, sectionId, store]);
+  }, [content, target, jump, editionId, sectionId, store]);
 
   // Remember the first passage in view, a moment after scrolling stops.
   useEffect(() => {
@@ -278,6 +287,7 @@ export function ReaderPane() {
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
     setTarget(passageKey);
+    if (passageKey) setJump((n) => n + 1);
     localStorage.setItem(PLACE, JSON.stringify(merged));
     if (!passageKey) document.querySelector('.reader-text')?.scrollTo({ top: 0 });
   };
@@ -338,6 +348,23 @@ export function ReaderPane() {
       go({ edition: m.edition_id, section: { [m.edition_id]: m.section_id } }, m.start_passage_id);
     else go({ edition: m.edition_id });
   };
+  // A citation in the writing pane opens its passage here.
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(
+    () =>
+      onOpenInReader((t) => {
+        setNotice(null);
+        if (t.sectionId)
+          goRef.current(
+            { edition: t.editionId, section: { [t.editionId]: t.sectionId } },
+            t.passageId,
+          );
+        else goRef.current({ edition: t.editionId });
+      }),
+    [],
+  );
+
   /** Tapping a highlight (with nothing selected) opens it for editing. */
   const onTextClick = (e: MouseEvent<HTMLDivElement>) => {
     const sel = document.getSelection();

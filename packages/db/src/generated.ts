@@ -476,13 +476,17 @@ export interface StudyTagging {
 }
 
 export interface WritingCitation {
-  anchor_id: string;
+  anchor_id: string | null;
   comment: string | null;
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
   id: Generated<string>;
   kind: string;
   lead_in: string | null;
+  locator: string | null;
   quoted_text: string | null;
+  source_id: string | null;
+  updated_at: Generated<Timestamp>;
   user_id: string;
   verification: Generated<string>;
   verified_against_hash: Buffer | null;
@@ -559,6 +563,32 @@ export interface WritingProjectItem {
   user_id: string;
 }
 
+export interface WritingSource {
+  accessed: Timestamp | null;
+  author: string | null;
+  container_title: string | null;
+  created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  doi: string | null;
+  edition: string | null;
+  editor: string | null;
+  id: Generated<string>;
+  isbn: string | null;
+  issue: string | null;
+  issued: string | null;
+  kind: string;
+  note: string | null;
+  pages: string | null;
+  place: string | null;
+  publisher: string | null;
+  title: string;
+  translator: string | null;
+  updated_at: Generated<Timestamp>;
+  url: string | null;
+  user_id: string;
+  volume: string | null;
+}
+
 export interface DB {
   "ai.budget": AiBudget;
   "ai.conversation": AiConversation;
@@ -607,4 +637,5 @@ export interface DB {
   "writing.document_revision": WritingDocumentRevision;
   "writing.project": WritingProject;
   "writing.project_item": WritingProjectItem;
+  "writing.source": WritingSource;
 }

@@ -343,4 +343,81 @@ describe.skipIf(!integrationEnabled)('reading layer sync (integration)', () => {
     );
     expect(rows[0].deleted_at).not.toBeNull();
   });
+
+  it('stores citations of a library passage and of a source outside the library', async () => {
+    const a = anchor();
+    const source = {
+      id: randomUUID(),
+      kind: 'book',
+      title: 'The Cross of Christ',
+      author: 'John Stott',
+      publisher: 'IVP',
+      issued: '1986',
+      updated_at: at(5),
+    };
+    const quote = {
+      id: randomUUID(),
+      anchor_id: a.id,
+      kind: 'quotation',
+      // A typed copy is ignored: a library quotation keeps the anchored text.
+      quoted_text: 'Dog',
+      updated_at: at(5),
+    };
+    const outside = {
+      id: randomUUID(),
+      source_id: source.id,
+      kind: 'quotation',
+      quoted_text: 'The cross is the blazing fire.',
+      locator: 'p. 34',
+      updated_at: at(5),
+    };
+    const results = await push(
+      owner,
+      { table: 'study.anchor', op: 'insert', row: a },
+      { table: 'writing.source', op: 'upsert', row: source },
+      { table: 'writing.citation', op: 'upsert', row: quote },
+      { table: 'writing.citation', op: 'upsert', row: outside },
+    );
+    expect(results.map((r) => r.status)).toEqual(Array(4).fill('applied'));
+    const changes = await pull(owner);
+    expect(changes.find((c) => c.id === quote.id)?.row).toMatchObject({
+      quoted_text: 'God',
+      verification: 'unverified',
+    });
+    expect(changes.find((c) => c.id === outside.id)?.row).toMatchObject({ locator: 'p. 34' });
+    expect(changes.find((c) => c.id === source.id)?.row).toMatchObject({
+      title: 'The Cross of Christ',
+    });
+
+    // The locator can change; what the citation points at cannot.
+    const [moved] = await push(owner, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...outside, source_id: null, anchor_id: a.id, updated_at: at(1) },
+    });
+    expect(moved?.status).toBe('stale');
+    const [edited] = await push(owner, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...outside, locator: 'pp. 34–35', updated_at: at(1) },
+    });
+    expect(edited?.status).toBe('applied');
+
+    // A citation must point at exactly one thing, and a quotation keeps its words.
+    const [both] = await push(owner, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...outside, id: randomUUID(), anchor_id: a.id },
+    });
+    expect(both?.status).toBe('rejected');
+
+    // Another account sees none of it and cannot cite this account's source.
+    expect((await pull(member)).some((c) => c.id === source.id || c.id === quote.id)).toBe(false);
+    const [refused] = await push(member, {
+      table: 'writing.citation',
+      op: 'upsert',
+      row: { ...outside, id: randomUUID() },
+    });
+    expect(refused?.status).toBe('rejected');
+  });
 });

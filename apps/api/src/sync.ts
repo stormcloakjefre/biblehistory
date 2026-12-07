@@ -34,6 +34,7 @@ export const PULL_TABLES: Record<string, { key: string; omit: string[] }> = {
   'writing.project': { key: 'id', omit: [] },
   'writing.project_item': { key: 'id', omit: [] },
   'writing.citation': { key: 'id', omit: ['verified_against_hash'] },
+  'writing.source': { key: 'id', omit: [] },
   'study.anchor': { key: 'id', omit: [] },
   'study.highlight': { key: 'id', omit: [] },
   'study.highlight_style': { key: 'id', omit: [] },
