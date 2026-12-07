@@ -152,8 +152,8 @@ export async function loadEdition(
     if (ed.pages.length > 0) {
       await client.query(
         `insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin)
-         select $1, i - 1, label, $3, 'born_digital' from unnest($2::text[]) with ordinality as t(label, i)`,
-        [editionId, ed.pages, originalId],
+         select $1, i - 1, label, $3, $4 from unnest($2::text[]) with ordinality as t(label, i)`,
+        [editionId, ed.pages, originalId, entry.format === 'archive-pdf' ? 'ocr' : 'born_digital'],
       );
     }
 
