@@ -1167,6 +1167,33 @@ overlay highlights, OCR pipeline + confidence surfacing, verification view +
 text correction, EPUB/HTML import, re-ingestion reconciliation +
 re-anchoring job, ingestion quality dashboard.
 *Depends on Phase 1 anchors.* PDF anchors reuse the same model, plus geometry.
+(EPUB/HTML import already arrived with personal uploads in Phase 2.)
+
+Built in four steps:
+
+| Step | Contents |
+|---|---|
+| 3.1 Page view | Line geometry recorded when a PDF is read; the original pages drawn with pdf.js, highlights laid over them |
+| 3.2 Scanned books | Python worker: OCRmyPDF + Tesseract on scans, page images, per-page and per-passage confidence, low-confidence text marked in the reader |
+| 3.3 Checking text | Verification view (passage beside its page crop), text correction with history, re-anchoring of highlights and citations |
+| 3.4 Re-import and quality | Re-ingestion that keeps passage ids and annotations, ingestion quality dashboard |
+
+*Built in 3.1 (page view):* reading a PDF now keeps, for every line of
+every passage, its code-point range in the passage text and its box on the
+page in PDF points (`passage.geometry`), with the points where the PDF's runs
+of text start, and each page's size (`page.width`, `page.height`). The
+section passages API returns them. In the reader, **Pages** (shown for an
+uploaded PDF) draws the original pages with pdf.js, only as they scroll into
+view, and lays your highlights over them (`rangeRects` in `@rlw/core`:
+positions inside a line are interpolated between the runs' starting points,
+weighing letters by their width in a book face, so highlights in justified
+text start and end on the right letters). Tapping a line opens that passage
+in the text, flashing. The page view needs a connection (the PDF comes from
+the server), so pdf.js is left out of the offline cache. PDFs uploaded
+before 3.1 have no geometry: the view says so and suggests uploading again.
+The Python worker is deferred to 3.2, where OCR needs it: born-digital PDFs
+are still read in TypeScript, and the same reader will read the text layer
+OCRmyPDF adds to a scan.
 
 ### Phase 4: AI research
 Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence

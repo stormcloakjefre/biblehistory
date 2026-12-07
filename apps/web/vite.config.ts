@@ -33,6 +33,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,svg,png}'],
+        // pdf.js draws original pages, which need a connection anyway (3.1).
+        globIgnores: ['**/pdf-*.js', '**/pdf.worker*'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],

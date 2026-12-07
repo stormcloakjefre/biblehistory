@@ -105,6 +105,8 @@ export interface Passage {
   page_end: number | null;
   page_breaks: { offset: number; page_index: number }[];
   canon_ref: string | null;
+  /** Where its lines sit on the original pages (PDFs, 3.1). Only from the server. */
+  geometry?: import('@rlw/core').LineBox[] | null;
 }
 
 export const fetchEditions = () =>
@@ -114,10 +116,12 @@ export const fetchSections = (editionId: string) =>
     (r) => r.sections,
   );
 export const fetchPassages = (editionId: string, sectionId: string) =>
-  request<{ passages: Passage[]; pages: Record<string, string | null> }>(
-    'GET',
-    `/api/library/editions/${editionId}/sections/${sectionId}/passages`,
-  );
+  request<{
+    passages: Passage[];
+    pages: Record<string, string | null>;
+    /** Page sizes in PDF points, by page index (3.1). */
+    page_sizes?: Record<string, [number, number]>;
+  }>('GET', `/api/library/editions/${editionId}/sections/${sectionId}/passages`);
 
 export interface Located {
   section_id: string;

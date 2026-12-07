@@ -419,9 +419,13 @@ async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
 
   if (ed.pages.length > 0)
     await sql`
-      insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin)
-      select ${editionId}, i - 1, label, ${fileId}, 'born_digital'
-        from unnest(${ed.pages}::text[]) with ordinality as t(label, i)`.execute(tx);
+      insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin,
+                                width, height)
+      select ${editionId}, i - 1, label, ${fileId}, 'born_digital', w, h
+        from unnest(${ed.pages}::text[],
+                    ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[0] ?? null)}::real[],
+                    ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[1] ?? null)}::real[])
+          with ordinality as t(label, w, h, i)`.execute(tx);
 
   const sectionIds = new Map<string, string>();
   for (const s of ed.sections) sectionIds.set(s.key, crypto.randomUUID());
@@ -443,8 +447,8 @@ async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
     const chunk = ed.passages.slice(i, i + BATCH);
     await sql`
       insert into library.passage (edition_id, section_id, seq, passage_key, kind, text, markup,
-                                   page_start, page_end, page_breaks, fts_config)
-      select ${editionId}, section, seq, key, kind, text, markup, ps, pe, pb, ${fts}::regconfig
+                                   page_start, page_end, page_breaks, geometry, fts_config)
+      select ${editionId}, section, seq, key, kind, text, markup, ps, pe, pb, geo, ${fts}::regconfig
         from unnest(${chunk.map((p) => sectionIds.get(p.sectionKey) ?? null)}::uuid[],
                     ${chunk.map((_, j) => i + j + 1)}::int[],
                     ${chunk.map((p) => p.key)}::text[],
@@ -453,8 +457,9 @@ async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
                     ${chunk.map((p) => JSON.stringify(p.markup))}::jsonb[],
                     ${chunk.map((p) => p.pageStart)}::int[],
                     ${chunk.map((p) => p.pageEnd)}::int[],
-                    ${chunk.map((p) => JSON.stringify(p.pageBreaks))}::jsonb[])
-          as t(section, seq, key, kind, text, markup, ps, pe, pb)`.execute(tx);
+                    ${chunk.map((p) => JSON.stringify(p.pageBreaks))}::jsonb[],
+                    ${chunk.map((p) => (p.geometry ? JSON.stringify(p.geometry) : null))}::jsonb[])
+          as t(section, seq, key, kind, text, markup, ps, pe, pb, geo)`.execute(tx);
   }
   await sql`
     update library.ingestion_run set status = 'succeeded', finished_at = now(),

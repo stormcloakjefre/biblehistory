@@ -2,6 +2,7 @@
  * Personal uploads: a private shelf with declared rights and a quota.
  */
 import { randomUUID } from 'node:crypto';
+import { makePdf } from '@rlw/importers/test-pdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ingesting } from '../src/uploads.ts';
 import { type Harness, integrationEnabled, MEMBER, OWNER, startHarness } from './harness.ts';
@@ -116,6 +117,51 @@ describe.skipIf(!integrationEnabled)('personal uploads (integration)', () => {
       title: 'Romans, Volume 1',
       exclude_from_ai: true,
     });
+  });
+
+  it('keeps where the lines of a PDF sit, for the page view', async () => {
+    const pdf = makePdf([
+      {
+        lines: [
+          { text: 'The first line of a paragraph that runs on', y: 120 },
+          { text: 'to a second line.', y: 134 },
+        ],
+      },
+      { lines: [{ text: 'A paragraph on the second page.', y: 100 }] },
+      { lines: [{ text: 'And one on the third.', y: 100 }] },
+    ]);
+    const res = await upload(owner, 'lines.pdf', Buffer.from(pdf));
+    expect(res.statusCode).toBe(202);
+    const id = res.json().id as string;
+    const [section] = (
+      await h.app.inject({
+        url: `/api/library/editions/${id}/sections`,
+        headers: { cookie: owner },
+      })
+    ).json().sections as { id: string }[];
+    const got = (
+      await h.app.inject({
+        url: `/api/library/editions/${id}/sections/${section?.id}/passages`,
+        headers: { cookie: owner },
+      })
+    ).json();
+    expect(got.page_sizes).toMatchObject({ 0: [612, 792] });
+    expect(
+      got.passages[0].geometry.map((g: { start: number; end: number }) => [g.start, g.end]),
+    ).toEqual([
+      [0, 42],
+      [43, 60],
+    ]);
+    expect(got.passages[0].geometry[0]).toMatchObject({
+      page_index: 0,
+      bbox: [72, expect.any(Number), expect.any(Number), expect.any(Number)],
+    });
+    // The file itself, for drawing the pages.
+    const file = await h.app.inject({
+      url: `/api/uploads/${id}/original`,
+      headers: { cookie: owner },
+    });
+    expect(file.headers['content-type']).toContain('application/pdf');
   });
 
   it('needs the rights stated, and refuses files it cannot read', async () => {
