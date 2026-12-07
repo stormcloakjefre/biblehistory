@@ -2170,3 +2170,48 @@ button.link {
 .mark-review p {
   margin: 0 0 0.4rem;
 }
+
+/* Reading again and the quality view (3.4). */
+.shelf-view {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0.25rem 0;
+}
+.shelf-reread {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 4px;
+}
+.shelf-reread p {
+  margin: 0 0 0.5rem;
+}
+.quality-wrap {
+  overflow-x: auto;
+}
+.quality {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+.quality th,
+.quality td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--line, #ddd);
+  vertical-align: top;
+}
+.quality thead th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.quality tbody th {
+  font-weight: normal;
+}
+.quality .quality-warn {
+  color: #9a5b00;
+  font-weight: 600;
+}
+.quality tbody th {
+  min-width: 8rem;
+}

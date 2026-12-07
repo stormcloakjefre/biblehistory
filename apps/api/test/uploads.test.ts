@@ -285,6 +285,38 @@ describe.skipIf(!integrationEnabled)('personal uploads (integration)', () => {
     expect(passages[1].ocr_confidence).toBeLessThan(0.9);
     // Nothing more to finish.
     expect(await finishOcr(h.db, h.storageDir, console)).toBe(0);
+
+    // Read again (3.4): back to the worker, and readable meanwhile.
+    const again = await h.app.inject({
+      method: 'POST',
+      url: `/api/uploads/${id}/reread`,
+      headers: { cookie: owner },
+    });
+    expect(again.json()).toEqual({ id, status: 'queued' });
+    expect((await shelf(owner)).uploads.find((u) => u.id === id)).toMatchObject({
+      status: 'ready',
+      rereading: 'queued',
+    });
+    const busy = await h.app.inject({
+      method: 'POST',
+      url: `/api/uploads/${id}/reread`,
+      headers: { cookie: owner },
+    });
+    expect(busy.statusCode).toBe(409);
+    const reclaim = await sql<{ edition_id: string }>`
+      select * from library.claim_ocr_job('test-worker')`.execute(h.db);
+    expect(reclaim.rows[0]?.edition_id).toBe(id);
+    // The worker's result goes through the same merge as any book read again.
+    await h.admin.query(
+      "update library.ingestion_run set status = 'ocr_done' where edition_id = $1 and status = 'running'",
+      [id],
+    );
+    expect(await finishOcr(h.db, h.storageDir, console)).toBe(1);
+    const reread = (await shelf(owner)).uploads.find((u) => u.id === id);
+    expect(reread).toMatchObject({ status: 'ready', rereading: null, passages: 2 });
+    expect(reread?.quality).toMatchObject({
+      last_read: { metrics: { reread: true, kept: 2, changed: 0, added: 0, removed: 0 } },
+    });
   });
 
   it('records a scan the worker could not read', async () => {

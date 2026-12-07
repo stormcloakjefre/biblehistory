@@ -8,6 +8,7 @@
  *   PATCH  /api/uploads/:id                   title, author, kind, exclude from AI
  *   DELETE /api/uploads/:id                   the upload, and your marks on it
  *   GET    /api/uploads/:id/original          the file as uploaded
+ *   POST   /api/uploads/:id/reread            read it again (3.4): the stored file, or a new copy as the body
  *
  * The file is stored (content-addressed, as every original), registered as a
  * private edition, and read in the background: GET shows it as "ingesting"
@@ -35,6 +36,7 @@ import {
 } from '@rlw/importers';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { mergeText } from './reread.ts';
 
 type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
@@ -97,6 +99,21 @@ const FORMAT_MEDIA: Record<UploadFormat, string> = {
 /** Background reads in progress in this process, by edition id. */
 export const ingesting = new Map<string, Promise<void>>();
 
+/** How well a book was read (the quality view, 3.4). */
+export interface Quality {
+  pages: number;
+  pages_without_text: number;
+  unchecked: number;
+  low_confidence: number;
+  corrected: number;
+  checked: number;
+  with_positions: number;
+  confidence: number | null;
+  marks_need_review: number;
+  last_read: { at: string; metrics: Record<string, unknown>; warnings: string | null } | null;
+  last_failure: string | null;
+}
+
 /** Below this, recognised text is marked as uncertain in the reader (3.2). */
 export const LOW_CONFIDENCE = 0.9;
 
@@ -138,6 +155,8 @@ export function registerUploads(
     bytes: Uint8Array,
     format: UploadFormat,
     useFileDetails = false,
+    /** Reading a book that already has text again (3.4): it stays readable meanwhile. */
+    again = false,
   ) => {
     const job = (async () => {
       try {
@@ -145,16 +164,24 @@ export function registerUploads(
         await withUser(db, userId, async (tx) => {
           // Another reader (a second server process, or a retry after a
           // restart) may have finished first: the row lock decides.
-          const state = await sql<{ status: string }>`
-            select status from library.edition where id = ${id} for update`.execute(tx);
-          if (state.rows[0]?.status !== 'ingesting') return;
+          if (again) {
+            const run = await sql`select 1 from library.ingestion_run
+                                   where edition_id = ${id} and status = 'running' for update`.execute(
+              tx,
+            );
+            if (run.rows.length === 0) return;
+          } else {
+            const state = await sql<{ status: string }>`
+              select status from library.edition where id = ${id} for update`.execute(tx);
+            if (state.rows[0]?.status !== 'ingesting') return;
+          }
           await writeText(tx, id, parsed);
           // No title given: the file's own title and author, when it has them.
           if (useFileDetails && parsed.title) await setTitle(tx, id, parsed.title.slice(0, 500));
           if (useFileDetails && parsed.author) await setAuthor(tx, id, parsed.author.slice(0, 300));
         });
       } catch (err) {
-        if (await isReady(db, userId, id)) return;
+        if (!again && (await isReady(db, userId, id))) return;
         if (err instanceof NeedsOcr) {
           // A scan: the ingestion worker reads it with text recognition (3.2).
           await withUser(db, userId, async (tx) => {
@@ -172,8 +199,10 @@ export function registerUploads(
                            log = ${message} where edition_id = ${id} and status = 'running'`.execute(
             tx,
           );
-          await sql`update library.edition set status = 'failed', updated_at = now()
-                     where id = ${id}`.execute(tx);
+          // A book read again keeps the text it had.
+          if (!again)
+            await sql`update library.edition set status = 'failed', updated_at = now()
+                       where id = ${id}`.execute(tx);
         }).catch((e) => app.log.error({ err: e }, 'could not record a failed upload'));
       } finally {
         ingesting.delete(id);
@@ -291,6 +320,10 @@ export function registerUploads(
           pages: number | null;
           confidence: number | null;
         } | null;
+        /** How well it was read (3.4). */
+        quality: Quality | null;
+        /** Being read again: the run's status ('running' or 'queued'). */
+        rereading: string | null;
       }>`
         select e.id, e.title, e.csl->'author'->0->>'literal' as author, w.kind, e.format, e.status,
                e.license_status, e.exclude_from_ai, f.byte_size::int as bytes,
@@ -305,7 +338,41 @@ export function registerUploads(
                                             'confidence', r.metrics->'ocr_mean_confidence')
                     from library.ingestion_run r where r.edition_id = e.id
                    order by r.started_at desc limit 1)
-               end as ocr
+               end as ocr,
+               case when e.status = 'ready' then (
+                 select jsonb_build_object(
+                   'pages', (select count(*) from library.page g where g.edition_id = e.id),
+                   'pages_without_text', (
+                     select count(*) from library.page g where g.edition_id = e.id
+                        and not exists (select 1 from library.passage p where p.edition_id = e.id
+                                          and g.page_index between p.page_start and p.page_end)),
+                   'unchecked', count(*) filter (where p.text_status = 'ocr_unreviewed'),
+                   'low_confidence', count(*) filter (where p.text_status = 'ocr_unreviewed'
+                                                        and p.ocr_confidence < ${LOW_CONFIDENCE}),
+                   'corrected', count(*) filter (where p.text_status = 'user_corrected'),
+                   'checked', count(*) filter (where p.text_status = 'verified'),
+                   'with_positions', count(*) filter (where p.geometry is not null),
+                   'confidence', (select avg(g.ocr_mean_confidence) from library.page g
+                                   where g.edition_id = e.id),
+                   'marks_need_review', (select count(*) from study.anchor a
+                                          where a.edition_id = e.id and a.status = 'needs_review'),
+                   'last_read', (select jsonb_build_object('at', r.finished_at, 'metrics', r.metrics,
+                                                          'warnings', r.log)
+                                   from library.ingestion_run r
+                                  where r.edition_id = e.id and r.status = 'succeeded'
+                                  order by r.finished_at desc nulls last limit 1),
+                   'last_failure', (select r.log from library.ingestion_run r
+                                     where r.edition_id = e.id and r.status = 'failed'
+                                       and r.started_at > coalesce((select max(s.started_at)
+                                             from library.ingestion_run s where s.edition_id = e.id
+                                              and s.status = 'succeeded'), '-infinity')
+                                     order by r.started_at desc limit 1))
+                   from library.passage p where p.edition_id = e.id)
+               end as quality,
+               (select r.status from library.ingestion_run r
+                 where r.edition_id = e.id and e.status = 'ready'
+                   and r.status in ('running', 'queued', 'ocr_done')
+                 order by r.started_at desc limit 1) as rereading
           from library.edition e
           join library.work w on w.id = e.work_id
           join library.source_file f on f.edition_id = e.id and f.role = 'original'
@@ -317,14 +384,25 @@ export function registerUploads(
         // Reads cut short by a restart: this process is not reading them.
         // (A scan waiting for text recognition is the worker's, not stalled.)
         stalled: rows.filter(
-          (r) => r.status === 'ingesting' && r.format !== 'pdf_scanned' && !ingesting.has(r.id),
+          (r) =>
+            (r.status === 'ingesting' || r.rereading === 'running') &&
+            r.format !== 'pdf_scanned' &&
+            !ingesting.has(r.id),
         ),
       };
     });
     if (storageDir)
       for (const s of stalled) {
         const bytes = await readFile(join(storageDir, s.storage_key)).catch(() => null);
-        if (bytes) void ingest(userId, s.id, new Uint8Array(bytes), s.format as UploadFormat);
+        if (bytes)
+          void ingest(
+            userId,
+            s.id,
+            new Uint8Array(bytes),
+            s.format as UploadFormat,
+            false,
+            s.status === 'ready',
+          );
       }
     return {
       uploads: uploads.map(({ storage_key: _k, ...u }) => u),
@@ -351,6 +429,93 @@ export function registerUploads(
       return { ok: true };
     });
   });
+
+  /**
+   * Read a book again (3.4): its stored file, or a better copy sent as the
+   * body (?filename=…). The text it has stays readable until the new reading
+   * is in; then passages are matched so your marks and corrections stay.
+   */
+  app.post(
+    '/api/uploads/:id/reread',
+    { preHandler: requireUser, bodyLimit: MAX_UPLOAD_BYTES },
+    async (req, reply) => {
+      if (!storageDir) return reply.code(503).send({ error: 'uploads_not_configured' });
+      const id = editionId(req);
+      const userId = uid(req);
+      const body = req.body instanceof Buffer && req.body.byteLength > 0 ? req.body : null;
+      const filename = z
+        .object({ filename: z.string().trim().min(1).max(300).optional() })
+        .parse(req.query).filename;
+      const fresh = body ? new Uint8Array(body) : null;
+      const freshFormat = fresh ? sniffFormat(fresh, filename ?? 'upload') : null;
+      if (fresh && !freshFormat)
+        return reply.code(415).send({
+          error: 'unsupported_format',
+          message: 'Upload a PDF (scanned or not), EPUB, HTML or plain text file.',
+        });
+
+      const result = await withUser(db, userId, async (tx) => {
+        const e = (
+          await sql<{
+            status: string;
+            format: UploadFormat | 'pdf_scanned';
+            storage_key: string;
+            byte_size: number;
+          }>`
+            select e.status, e.format, f.storage_key, f.byte_size::int as byte_size
+              from library.edition e
+              join library.source_file f on f.edition_id = e.id and f.role = 'original'
+             where e.id = ${id} and e.owner_user_id = ${userId} and e.uploaded_by_user
+             for update of e`.execute(tx)
+        ).rows[0];
+        if (!e) return { error: 404 as const };
+        const busy = await sql`select 1 from library.ingestion_run where edition_id = ${id}
+                                and status in ('running', 'queued')`.execute(tx);
+        if (busy.rows.length > 0 || e.status === 'ingesting') return { error: 409 as const };
+        let format = e.format;
+        let storageKey = e.storage_key;
+        if (fresh && freshFormat) {
+          const usage = await quota(tx, userId);
+          if (usage.used - e.byte_size + fresh.byteLength > usage.quota)
+            return { error: 413 as const, usage };
+          const stored = await store(storageDir, fresh);
+          await sql`
+            update library.source_file
+               set sha256 = ${stored.sha256}, storage_key = ${stored.storageKey},
+                   media_type = ${FORMAT_MEDIA[freshFormat]}, byte_size = ${stored.byteSize},
+                   original_filename = coalesce(${filename ?? null}, original_filename)
+             where edition_id = ${id} and role = 'original'`.execute(tx);
+          format = freshFormat;
+          storageKey = stored.storageKey;
+        }
+        // A book whose first reading failed is simply read again from the start.
+        const again = e.status === 'ready';
+        await sql`update library.edition
+                     set format = ${format}, updated_at = now(),
+                         status = ${again ? 'ready' : 'ingesting'}
+                   where id = ${id}`.execute(tx);
+        // A scan goes back to the ingestion worker; anything else is read here.
+        const scan = format === 'pdf_scanned';
+        await sql`insert into library.ingestion_run (edition_id, pipeline_version, status)
+                  values (${id}, ${UPLOAD_PIPELINE}, ${scan ? 'queued' : 'running'})`.execute(tx);
+        return { format, storageKey, again, scan };
+      });
+      if ('error' in result) {
+        if (result.error === 404) return reply.code(404).send({ error: 'not_found' });
+        if (result.error === 413)
+          return reply.code(413).send({ error: 'quota_exceeded', ...result.usage });
+        return reply.code(409).send({
+          error: 'busy',
+          message: 'This book is being read already.',
+        });
+      }
+      if (!result.scan) {
+        const bytes = fresh ?? new Uint8Array(await readFile(join(storageDir, result.storageKey)));
+        void ingest(userId, id, bytes, result.format as UploadFormat, false, result.again);
+      }
+      return reply.code(202).send({ id, status: result.scan ? 'queued' : 'reading' });
+    },
+  );
 
   app.delete('/api/uploads/:id', { preHandler: requireUser }, async (req, reply) => {
     const id = editionId(req);
@@ -500,8 +665,12 @@ export async function finishOcr(
       await withUser(db, owner, async (tx) => {
         await sql`update library.ingestion_run set status = 'failed', finished_at = now(),
                          log = ${message} where id = ${runId}`.execute(tx);
+        // A book read again keeps the text it had.
         await sql`update library.edition set status = 'failed', updated_at = now()
-                   where id = ${id}`.execute(tx);
+                   where id = ${id}
+                     and not exists (select 1 from library.passage where edition_id = ${id})`.execute(
+          tx,
+        );
       }).catch((e) => log.error({ err: e }, 'could not record a failed scan'));
     }
   }
@@ -522,7 +691,8 @@ async function writeText(
   const fileId = original.rows[0]?.id as string;
   const fts = original.rows[0]?.fts ?? 'english';
 
-  if (ed.pages.length > 0)
+  const writePages = async (t: Tx) => {
+    if (ed.pages.length === 0) return;
     await sql`
       insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin,
                                 width, height, ocr_engine, ocr_mean_confidence)
@@ -532,7 +702,43 @@ async function writeText(
                     ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[0] ?? null)}::real[],
                     ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[1] ?? null)}::real[],
                     ${ed.pages.map((_, i) => ed.pageConfidence?.[i] ?? null)}::real[])
-          with ordinality as t(label, w, h, c, i)`.execute(tx);
+          with ordinality as t(label, w, h, c, i)
+      on conflict (edition_id, page_index) do update
+         set page_label = excluded.page_label, source_file_id = excluded.source_file_id,
+             text_origin = excluded.text_origin, width = excluded.width, height = excluded.height,
+             ocr_engine = excluded.ocr_engine, ocr_mean_confidence = excluded.ocr_mean_confidence`.execute(
+      t,
+    );
+  };
+  const lowConfidence = ocr
+    ? {
+        low_confidence_passages: ed.passages.filter((p) => (p.ocrConfidence ?? 1) < LOW_CONFIDENCE)
+          .length,
+      }
+    : {};
+
+  // Read again (3.4): matched into the text it had, keeping passage ids.
+  const had =
+    await sql`select 1 from library.passage where edition_id = ${editionId} limit 1`.execute(tx);
+  if (had.rows.length > 0) {
+    const merged = await mergeText(tx, editionId, ed, ocr, writePages);
+    await sql`
+      update library.ingestion_run set status = 'succeeded', finished_at = now(),
+             resulting_text_version = (select text_version from library.edition where id = ${editionId}),
+             log = ${ed.warnings.join('\n') || null},
+             metrics = metrics || ${JSON.stringify({
+               pages: ed.pages.length,
+               sections: ed.sections.length,
+               ...merged,
+               ...lowConfidence,
+               reread: true,
+             })}::jsonb
+       where edition_id = ${editionId} and status = 'running'`.execute(tx);
+    await sql`update library.edition set status = 'ready', updated_at = now()
+               where id = ${editionId}`.execute(tx);
+    return;
+  }
+  await writePages(tx);
 
   const sectionIds = new Map<string, string>();
   for (const s of ed.sections) sectionIds.set(s.key, crypto.randomUUID());
@@ -578,13 +784,7 @@ async function writeText(
              pages: ed.pages.length,
              sections: ed.sections.length,
              passages: ed.passages.length,
-             ...(ocr
-               ? {
-                   low_confidence_passages: ed.passages.filter(
-                     (p) => (p.ocrConfidence ?? 1) < LOW_CONFIDENCE,
-                   ).length,
-                 }
-               : {}),
+             ...lowConfidence,
            })}::jsonb
      where edition_id = ${editionId} and status = 'running'`.execute(tx);
   await sql`update library.edition set status = 'ready', updated_at = now()

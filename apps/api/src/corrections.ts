@@ -44,7 +44,12 @@ export interface Reanchored {
 }
 
 /** Find every mark over a passage again after its text changed. */
-export async function reanchorPassage(tx: Tx, passageId: string): Promise<Reanchored> {
+export async function reanchorPassage(
+  tx: Tx,
+  passageId: string,
+  /** Passages not to place marks on (old passages a new reading dropped, 3.4). */
+  exclude: ReadonlySet<string> = new Set(),
+): Promise<Reanchored> {
   const anchors = (
     await sql<{
       id: string;
@@ -76,7 +81,7 @@ export async function reanchorPassage(tx: Tx, passageId: string): Promise<Reanch
         select id, text from library.passage
          where edition_id = ${a.edition_id} and seq between ${a.s_seq - 1} and ${a.e_seq + 1}
          order by seq`.execute(tx)
-    ).rows;
+    ).rows.filter((p) => !exclude.has(p.id));
     const found = relocateAnchor(passages, a);
     if (!found) {
       await sql`update study.anchor set status = 'needs_review' where id = ${a.id}`.execute(tx);

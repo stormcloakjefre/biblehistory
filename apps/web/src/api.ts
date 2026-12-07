@@ -261,6 +261,27 @@ export interface Upload {
     pages: number | null;
     confidence: number | null;
   } | null;
+  /** How well it was read (3.4); for a ready upload. */
+  quality?: UploadQuality | null;
+  /** Being read again: 'running', 'queued' (a scan waiting) or 'ocr_done'. */
+  rereading?: string | null;
+}
+export interface UploadQuality {
+  pages: number;
+  pages_without_text: number;
+  unchecked: number;
+  low_confidence: number;
+  corrected: number;
+  checked: number;
+  with_positions: number;
+  confidence: number | null;
+  marks_need_review: number;
+  last_read: {
+    at: string;
+    metrics: Partial<Record<string, number | boolean>>;
+    warnings: string | null;
+  } | null;
+  last_failure: string | null;
 }
 export interface Shelf {
   uploads: Upload[];
@@ -375,3 +396,24 @@ export const fetchPassageRevisions = (passageId: string) =>
 /** Keep a mark whose words were corrected, on the corrected words. */
 export const acceptAnchor = (anchorId: string) =>
   request<{ exact: string }>('POST', `/api/study/anchors/${anchorId}/accept`);
+
+/** Read an upload again (3.4): its stored file, or `file` as a better copy. */
+export async function rereadUpload(id: string, file?: File): Promise<void> {
+  const qs = file ? `?${new URLSearchParams({ filename: file.name })}` : '';
+  let res: Response;
+  try {
+    res = await fetch(`/api/uploads/${id}/reread${qs}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: file ? { 'content-type': 'application/octet-stream' } : {},
+      body: file ?? undefined,
+    });
+  } catch {
+    throw new NetworkError('network');
+  }
+  if (res.status >= 502 && res.status <= 504) throw new NetworkError('server unavailable');
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+    throw new UploadFailed(res.status, data.error ?? 'error', data.message);
+  }
+}
