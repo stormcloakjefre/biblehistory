@@ -940,6 +940,36 @@ only describing it.
   (d. 1958) fail that rule and stay links. Personal copies of anything else
   are a separate, owner-private upload feature.
 
+* **1.4** is in place. The reading layer lives on each device and syncs:
+  * Select text to highlight it in one of six colours (named by the user,
+    e.g. "Promise"), or to bookmark the passage. Tap a highlight or a
+    bookmark ribbon to change its colour, add a comment or note, tag it, or
+    delete it.
+  * "Marks" lists every highlight and bookmark across the library, newest
+    first, with search (text, comments, tags, colour names) and filters by
+    colour, tag and edition. It reads the device's own database, so it works
+    offline. "Continue reading" on top returns to where reading stopped in
+    each edition, on whichever device.
+  * The reader remembers the first passage in view, per edition, and opens
+    an edition there.
+  * Sync: `/api/sync/push` accepts the study tables (`apps/api/src/study-sync.ts`).
+    Anchors are written once and checked against the source text by the
+    database; everything else is last-writer-wins on `updated_at`, and
+    deletes are `deleted_at` so they travel to other devices. The device
+    sends records before the records that refer to them (anchor, tag, then
+    highlight, then tagging), whatever order the edits were made in.
+  * Colours and tags have ids derived from the account and the colour slot
+    or the tag's name, so two devices that both create "grace" offline make
+    one tag, not a conflict. Default colours are dated 2000, so a rename on
+    any device wins over a fresh device's defaults.
+  * Migration 0007 adds the anchor's section and display label (shown in
+    lists without the text loaded) and `updated_at`/`deleted_at` on colours
+    and tags.
+
+  Still to come: per-book downloads so the text itself opens offline (the
+  marks already do), and re-anchoring after a text correction (anchors
+  affected are already flagged "needs review").
+
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |

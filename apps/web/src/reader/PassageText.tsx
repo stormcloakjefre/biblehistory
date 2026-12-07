@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import type { Markup } from '../api.ts';
 
 /** CSS classes for the span types the importers produce. */
@@ -16,6 +16,14 @@ const SPAN_CLASS: Record<string, string> = {
   foreign: 'm-foreign',
 };
 
+/** The part of a highlight inside one passage (code points). */
+export interface PaintedHighlight {
+  id: string;
+  start: number;
+  end: number;
+  color: string;
+}
+
 /**
  * Plain text plus spans → React nodes. Offsets are code points (not UTF-16
  * units), so the text is split with Array.from. Point markers (notes, page
@@ -26,11 +34,14 @@ export function PassageText({
   markup,
   pageBreaks = [],
   pageLabel,
+  highlights = [],
 }: {
   text: string;
   markup: Markup[];
   pageBreaks?: { offset: number; page_index: number }[];
   pageLabel: (index: number) => string;
+  /** Painted under the text; where highlights overlap, the later one shows. */
+  highlights?: PaintedHighlight[];
 }) {
   const chars = Array.from(text);
   const spans = markup.filter((m) => m.end > m.start && SPAN_CLASS[m.type]);
@@ -43,6 +54,8 @@ export function PassageText({
 
   const cuts = new Set<number>([0, chars.length]);
   for (const s of spans) cuts.add(s.start).add(s.end);
+  const marks = highlights.filter((h) => h.end > h.start);
+  for (const h of marks) cuts.add(h.start).add(h.end);
   for (const p of points) cuts.add(p.at);
   const bounds = [...cuts].filter((c) => c >= 0 && c <= chars.length).sort((a, b) => a - b);
 
@@ -74,13 +87,26 @@ export function PassageText({
       .map((s) => SPAN_CLASS[s.type])
       .join(' ');
     const scripture = spans.find((s) => s.type === 'scripture' && s.start <= at && s.end >= next);
+    const styled = cls ? (
+      <span key={n++} className={cls} title={scripture?.attrs?.osis}>
+        {piece}
+      </span>
+    ) : (
+      piece
+    );
+    const mark = marks.findLast((h) => h.start <= at && h.end >= next);
     out.push(
-      cls ? (
-        <span key={n++} className={cls} title={scripture?.attrs?.osis}>
-          {piece}
-        </span>
+      mark ? (
+        <mark
+          key={n++}
+          className="hl"
+          data-highlight={mark.id}
+          style={{ '--hl': mark.color } as CSSProperties}
+        >
+          {styled}
+        </mark>
       ) : (
-        piece
+        styled
       ),
     );
   }

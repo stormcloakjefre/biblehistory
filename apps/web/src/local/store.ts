@@ -1,6 +1,7 @@
 import { proseMirrorText, ydocToProseMirror } from '@rlw/core';
 import * as Y from 'yjs';
 import type { LocalDb } from './db.ts';
+import { StudyStore } from './study.ts';
 
 export const DOCUMENT_KINDS = ['note', 'sermon', 'article', 'essay', 'outline', 'other'] as const;
 export const STATUSES = [
@@ -40,12 +41,18 @@ export type DocumentMutation = Pick<
   DocumentMeta,
   'id' | 'kind' | 'note_kind' | 'title' | 'status' | 'meta_updated_at' | 'deleted_at'
 >;
-export interface OutboxEntry {
-  seq: number;
-  tbl: 'writing.document';
-  row_id: string;
-  payload: DocumentMutation;
-}
+/**
+ * A queued change. Documents queue their metadata row (the original format);
+ * the reading layer queues { op, row } (local/study.ts).
+ */
+export type OutboxEntry =
+  | { seq: number; tbl: 'writing.document'; row_id: string; payload: DocumentMutation }
+  | {
+      seq: number;
+      tbl: `study.${string}`;
+      row_id: string;
+      payload: { op: 'insert' | 'upsert' | 'delete'; row: Record<string, unknown> };
+    };
 
 /** Origin tag for Yjs updates that came from the server, so they are not echoed back as edits. */
 export const REMOTE = Symbol('remote');
@@ -67,8 +74,15 @@ export class Store {
   >();
   /** Called after a local change, so the sync engine can schedule a push. */
   onLocalChange: () => void = () => {};
+  /** Highlights, bookmarks, tags and reading positions. */
+  readonly study: StudyStore;
 
-  constructor(readonly db: LocalDb) {}
+  constructor(
+    readonly db: LocalDb,
+    userId: string,
+  ) {
+    this.study = new StudyStore(this, userId);
+  }
 
   subscribe(fn: () => void) {
     this.listeners.add(fn);
@@ -168,6 +182,10 @@ export class Store {
     this.emit();
     this.onLocalChange();
   }
+  /** A local change was saved: redraw, and let the sync engine schedule a push. */
+  localChange() {
+    this.changed();
+  }
 
   // ---------------------------------------------------------------- bodies
   /** The live Yjs document for an open editor. Edits are saved locally as they happen. */
@@ -247,11 +265,27 @@ export class Store {
   async outbox(limit = 200): Promise<OutboxEntry[]> {
     const rows = await this.db.query<{
       seq: number;
-      tbl: 'writing.document';
+      tbl: string;
       row_id: string;
       payload: string;
-    }>('select seq, tbl, row_id, payload from outbox order by seq limit ?', [limit]);
-    return rows.map((r) => ({ ...r, payload: JSON.parse(r.payload) as DocumentMutation }));
+    }>(
+      // Records go to the server before the records that refer to them (a
+      // tag before its taggings, an anchor before its highlight), whatever
+      // order the edits were made in: editing a record re-queues it last.
+      `select seq, tbl, row_id, payload from outbox
+        order by case tbl
+                   when 'study.anchor' then 1
+                   when 'study.highlight_style' then 2
+                   when 'study.tag' then 2
+                   when 'study.highlight' then 3
+                   when 'study.bookmark' then 3
+                   when 'study.tagging' then 4
+                   else 0
+                 end, seq
+        limit ?`,
+      [limit],
+    );
+    return rows.map((r) => ({ ...r, payload: JSON.parse(r.payload) }) as OutboxEntry);
   }
 
   async removeOutbox(seqs: number[]) {

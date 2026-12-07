@@ -1,5 +1,5 @@
-import { formatReference, parseReference } from '@rlw/core';
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { anchorSegments, formatReference, parseReference } from '@rlw/core';
+import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ApiError,
   type Edition,
@@ -13,8 +13,12 @@ import {
   type Section,
   searchLibrary,
 } from '../api.ts';
+import type { Mark, ReadingPosition } from '../local/study.ts';
+import { useSession, useStoreQuery } from '../session.ts';
 import { Elsewhere } from './Elsewhere.tsx';
-import { PassageText } from './PassageText.tsx';
+import { MarkEditor } from './MarkEditor.tsx';
+import { Marks } from './Marks.tsx';
+import { type PaintedHighlight, PassageText } from './PassageText.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 
 const PLACE = 'rlw.reader.place';
@@ -82,6 +86,9 @@ export function ReaderPane() {
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
   const [elsewhere, setElsewhere] = useState(false);
+  const [marksOpen, setMarksOpen] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; top: number } | null>(null);
+  const { store } = useSession();
 
   useEffect(() => {
     fetchEditions().then(setEditions, (e) => setError(errorText(e)));
@@ -105,6 +112,43 @@ export function ReaderPane() {
   const at = readable.findIndex((s) => s.id === sectionId);
   const current = readable[at];
 
+  // This edition's highlights and bookmarks, from this device's database.
+  const editionMarks = useStoreQuery(
+    () => (editionId ? store.study.marks({ editionId }) : Promise.resolve([])),
+    [editionId],
+  );
+  const painted = useMemo(() => {
+    const passages = content?.passages ?? [];
+    const highlights = (editionMarks ?? []).filter((m) => m.kind === 'highlight');
+    const color = new Map(highlights.map((m) => [m.id, m.color ?? '#f2c94c']));
+    // Oldest first, so a newer highlight over an older one shows on top.
+    const ordered = [...highlights].sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const segments = anchorSegments(
+      passages,
+      ordered.map((m) => ({
+        id: m.id,
+        start: { passageId: m.start_passage_id, offset: m.start_offset },
+        end: { passageId: m.end_passage_id, offset: m.end_offset },
+      })),
+    );
+    const out = new Map<string, PaintedHighlight[]>();
+    for (const [pid, list] of segments)
+      out.set(
+        pid,
+        list.map((g) => ({
+          id: g.anchorId,
+          start: g.start,
+          end: g.end,
+          color: color.get(g.anchorId) as string,
+        })),
+      );
+    const bookmarks = new Map<string, Mark>();
+    for (const m of editionMarks ?? [])
+      if (m.kind === 'bookmark') bookmarks.set(m.start_passage_id, m);
+    return { highlights: out, bookmarks };
+  }, [content, editionMarks]);
+  const editingMark = editionMarks?.find((m) => m.id === editing?.id);
+
   // Bibles: pick a book, then a chapter. Other works: one list of sections.
   const books = useMemo(() => (sections ?? []).filter((s) => s.kind === 'book'), [sections]);
   const bookOf = (s: Section | undefined) => (s?.kind === 'chapter' ? s.parent_id : null);
@@ -122,14 +166,60 @@ export function ReaderPane() {
   }, [editionId, sectionId]);
 
   // After a jump or a search hit, bring the passage into view and mark it.
+  // Without one, return to where reading stopped in this section (any device).
+  const restored = useRef<string | null>(null);
   useEffect(() => {
-    if (!content || !target) return;
-    const el = document.querySelector(`.reader-text [data-key="${CSS.escape(target)}"]`);
-    el?.scrollIntoView({ block: 'center' });
-  }, [content, target]);
+    if (!content || !editionId || !sectionId) return;
+    if (target) {
+      const t = CSS.escape(target);
+      document
+        .querySelector(`.reader-text [data-key="${t}"], .reader-text [data-passage-id="${t}"]`)
+        ?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (restored.current === sectionId) return;
+    restored.current = sectionId;
+    void store.study.position(editionId).then((p) => {
+      if (!p || p.section_id !== sectionId) return;
+      document
+        .querySelector(`.reader-text [data-passage-id="${CSS.escape(p.passage_id)}"]`)
+        ?.scrollIntoView({ block: 'start' });
+    });
+  }, [content, target, editionId, sectionId, store]);
+
+  // Remember the first passage in view, a moment after scrolling stops.
+  useEffect(() => {
+    if (!textRoot || !content || !editionId || !sectionId) return;
+    let timer: number | undefined;
+    const save = () => {
+      const top = textRoot.getBoundingClientRect().top;
+      const first = [...textRoot.querySelectorAll<HTMLElement>('[data-passage-id]')].find(
+        (el) => el.getBoundingClientRect().bottom > top + 8,
+      );
+      const passageId = first?.dataset.passageId;
+      if (passageId)
+        void store.study.savePosition({
+          edition_id: editionId,
+          section_id: sectionId,
+          passage_id: passageId,
+          char_offset: 0,
+        });
+    };
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(save, 1200);
+    };
+    textRoot.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      textRoot.removeEventListener('scroll', onScroll);
+    };
+  }, [textRoot, content, editionId, sectionId, store]);
 
   const go = (next: Place, passageKey: string | null = null) => {
     setElsewhere(false);
+    setMarksOpen(false);
+    setEditing(null);
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
     setTarget(passageKey);
@@ -177,6 +267,37 @@ export function ReaderPane() {
     );
   };
 
+  /** Open an edition where reading last stopped in it, on this or another device. */
+  const openEdition = async (id: string) => {
+    setNotice(null);
+    const p = await store.study.position(id);
+    if (p?.section_id) go({ edition: id, section: { [id]: p.section_id } }, p.passage_id);
+    else go({ edition: id });
+  };
+  const openPosition = (p: ReadingPosition) =>
+    p.section_id
+      ? go({ edition: p.edition_id, section: { [p.edition_id]: p.section_id } }, p.passage_id)
+      : go({ edition: p.edition_id });
+  const openMark = (m: Mark) => {
+    if (m.section_id)
+      go({ edition: m.edition_id, section: { [m.edition_id]: m.section_id } }, m.start_passage_id);
+    else go({ edition: m.edition_id });
+  };
+  /** Tapping a highlight (with nothing selected) opens it for editing. */
+  const onTextClick = (e: MouseEvent<HTMLDivElement>) => {
+    const sel = document.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-highlight], [data-bookmark]');
+    if (!el || !textRoot) return;
+    const id = el.dataset.highlight ?? el.dataset.bookmark;
+    if (!id) return;
+    const box = textRoot.getBoundingClientRect();
+    setEditing({
+      id,
+      top: el.getBoundingClientRect().bottom - box.top + textRoot.scrollTop + 6,
+    });
+  };
+
   const openHit = (hit: SearchHit) => {
     setNotice(null);
     go({ edition: hit.edition_id, section: { [hit.edition_id]: hit.section_id } }, hit.passage_key);
@@ -205,10 +326,7 @@ export function ReaderPane() {
           aria-label="Edition"
           className="reader-edition"
           value={editionId ?? ''}
-          onChange={(e) => {
-            setNotice(null);
-            go({ edition: e.target.value });
-          }}
+          onChange={(e) => void openEdition(e.target.value)}
         >
           {groups.map(([label, list]) => (
             <optgroup key={label} label={label}>
@@ -295,8 +413,23 @@ export function ReaderPane() {
         <button
           type="button"
           className="quiet"
+          aria-pressed={marksOpen}
+          onClick={() => {
+            setMarksOpen(!marksOpen);
+            setElsewhere(false);
+          }}
+          title="Your highlights, bookmarks and where you stopped reading"
+        >
+          Marks
+        </button>
+        <button
+          type="button"
+          className="quiet"
           aria-pressed={elsewhere}
-          onClick={() => setElsewhere(!elsewhere)}
+          onClick={() => {
+            setElsewhere(!elsewhere);
+            setMarksOpen(false);
+          }}
           title="Authors and works the library links to but does not hold"
         >
           Elsewhere
@@ -309,7 +442,15 @@ export function ReaderPane() {
         </p>
       )}
 
-      {elsewhere ? (
+      {marksOpen ? (
+        <Marks
+          editions={editions ?? []}
+          editionId={editionId}
+          onOpenMark={openMark}
+          onOpenPosition={openPosition}
+          onClose={() => setMarksOpen(false)}
+        />
+      ) : elsewhere ? (
         <Elsewhere onClose={() => setElsewhere(false)} />
       ) : results ? (
         <SearchResults
@@ -324,21 +465,38 @@ export function ReaderPane() {
           onClose={() => setResults(null)}
         />
       ) : (
-        <div className="reader-text" lang={edition?.language} ref={setTextRoot}>
+        // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: highlights are reached by keyboard through the Marks list
+        <div
+          className="reader-text"
+          lang={edition?.language}
+          ref={setTextRoot}
+          onClick={onTextClick}
+        >
           {error && <p className="muted">{error}</p>}
           {editions?.length === 0 && (
             <p className="muted">
               The library is empty. Import texts with the importer (see docs/operations.md).
             </p>
           )}
-          {content && edition && <Passages {...content} target={target} />}
+          {content && edition && (
+            <Passages
+              {...content}
+              target={target}
+              highlights={painted.highlights}
+              bookmarks={painted.bookmarks}
+            />
+          )}
+          {editingMark && editing && (
+            <MarkEditor mark={editingMark} top={editing.top} onClose={() => setEditing(null)} />
+          )}
           {content && edition && (
             <SelectionBar
               root={textRoot}
               passages={content.passages}
               pages={content.pages}
               edition={edition}
-              sectionName={current?.label ?? current?.title ?? ''}
+              sectionId={sectionId ?? null}
+              sectionName={names.get(current?.id ?? '') ?? current?.label ?? current?.title ?? ''}
             />
           )}
           {edition && <Credit edition={edition} />}
@@ -463,10 +621,14 @@ function Passages({
   passages,
   pages,
   target,
+  highlights,
+  bookmarks,
 }: {
   passages: Passage[];
   pages: Record<string, string | null>;
   target: string | null;
+  highlights: Map<string, PaintedHighlight[]>;
+  bookmarks: Map<string, Mark>;
 }) {
   const pageLabel = (i: number) => pages[i] ?? '?';
   // Mark a printed page where a paragraph starts on a new one.
@@ -501,7 +663,12 @@ function Passages({
               data-passage-id={b.heading.id}
               className={`reader-heading h-${b.heading.markup.find((m) => m.type === 'heading')?.attrs?.style ?? 'h'}`}
             >
-              <PassageText text={b.heading.text} markup={b.heading.markup} pageLabel={pageLabel} />
+              <PassageText
+                text={b.heading.text}
+                markup={b.heading.markup}
+                pageLabel={pageLabel}
+                highlights={highlights.get(b.heading.id)}
+              />
             </h3>
           );
         }
@@ -510,10 +677,22 @@ function Passages({
             {b.verses.map((v) => (
               <span
                 key={v.id}
-                className={v.passage_key === target ? 'passage target' : 'passage'}
+                className={
+                  v.passage_key === target || v.id === target ? 'passage target' : 'passage'
+                }
                 data-key={v.passage_key}
                 data-passage-id={v.id}
               >
+                {bookmarks.has(v.id) && (
+                  <button
+                    type="button"
+                    className="bookmark-ribbon"
+                    data-nontext
+                    data-bookmark={bookmarks.get(v.id)?.id}
+                    title={bookmarks.get(v.id)?.title ?? 'Bookmark'}
+                    aria-label={`Bookmark: ${bookmarks.get(v.id)?.title ?? ''}`}
+                  />
+                )}
                 {v.kind === 'verse' && (
                   <sup className="verse-num" data-nontext>
                     {v.passage_key.split('.').at(-1)}
@@ -529,6 +708,7 @@ function Passages({
                   markup={v.markup}
                   pageBreaks={v.page_breaks}
                   pageLabel={pageLabel}
+                  highlights={highlights.get(v.id)}
                 />
                 <span data-nontext> </span>
               </span>
