@@ -119,7 +119,7 @@ describe('export archive', () => {
 
   it('zips under one folder and makes safe names', () => {
     const zip = unzipSync(zipArchive(new Map([['README.md', 'hi']]), 'Export'));
-    expect(strFromU8(zip['Export/README.md'])).toBe('hi');
+    expect(strFromU8(zip['Export/README.md'] ?? new Uint8Array())).toBe('hi');
     expect(safeName('a/b: c?')).toBe('a b c');
     expect(safeName('...')).toBe('Untitled');
   });
