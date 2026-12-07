@@ -18,6 +18,7 @@ import {
   type Section,
 } from '../api.ts';
 import type { Mark, ReadingPosition } from '../local/study.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 import { Ask } from './Ask.tsx';
 import { CheckText } from './CheckText.tsx';
@@ -29,6 +30,7 @@ import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
 import { PageView } from './PageView.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
+import { setPanel, togglePanel, useReaderPanel } from './panels.ts';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
@@ -101,22 +103,20 @@ export function ReaderPane() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
-  const [elsewhere, setElsewhere] = useState(false);
-  /** Ask (4.2): open, and kept mounted once used so a conversation survives a look at its evidence. */
-  const [askOpen, setAskOpen] = useState(false);
+  /** The tool panel showing in place of the text, if any (shared with the sidebar). */
+  const panel = useReaderPanel();
+  /** Ask (4.2) is kept mounted once used, so a conversation survives a look at its evidence. */
   const [askUsed, setAskUsed] = useState(false);
+  if (panel === 'ask' && !askUsed) setAskUsed(true);
   /** Showing the original pages of a PDF instead of the text (3.1). */
   const [pagesOpen, setPagesOpen] = useState(false);
   /** Checking the text against the pages (3.3); the passage to start at, if any. */
   const [checking, setChecking] = useState<{ start: string | null } | null>(null);
   /** Bumped after a correction, to load the section's text again. */
   const [textReload, setTextReload] = useState(0);
-  const [marksOpen, setMarksOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; top: number } | null>(null);
   const { store } = useSession();
   const source = useMemo(() => new LibrarySource(store.offline), [store]);
-  const [downloadsOpen, setDownloadsOpen] = useState(false);
-  const [shelfOpen, setShelfOpen] = useState(false);
   const [offline, setOffline] = useState(false);
   const downloaded = useStoreQuery(() => store.offline.downloads(), []);
   const downloading = useDownloading();
@@ -299,10 +299,7 @@ export function ReaderPane() {
   }, [textRoot, content, editionId, sectionId, store]);
 
   const go = (next: Place, passageKey: string | null = null) => {
-    setElsewhere(false);
-    setMarksOpen(false);
-    setDownloadsOpen(false);
-    setShelfOpen(false);
+    if (panel !== 'ask') setPanel(null);
     setEditing(null);
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
@@ -321,13 +318,7 @@ export function ReaderPane() {
    * and going somewhere from the reference box closes them all, so what was
    * asked for is what shows.
    */
-  const closePanels = () => {
-    setAskOpen(false);
-    setDownloadsOpen(false);
-    setMarksOpen(false);
-    setElsewhere(false);
-    setShelfOpen(false);
-  };
+  const closePanels = () => setPanel(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -389,7 +380,7 @@ export function ReaderPane() {
     () =>
       onOpenInReader((t) => {
         setNotice(null);
-        setAskOpen(false);
+        setPanel(null);
         if (t.sectionId)
           goRef.current(
             { edition: t.editionId, section: { [t.editionId]: t.sectionId } },
@@ -532,61 +523,23 @@ export function ReaderPane() {
         >
           ›
         </button>
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={downloadsOpen}
-          onClick={() => {
-            closePanels();
-            setDownloadsOpen(!downloadsOpen);
-          }}
-          title="Download editions to read and search them without a connection"
-        >
-          {editionId && downloading.has(editionId)
-            ? `${Math.round((downloading.get(editionId) ?? 0) * 100)}%`
-            : downloaded?.some((d) => d.id === editionId && d.latest_version)
-              ? 'Update'
-              : downloaded?.some((d) => d.id === editionId)
-                ? '✓ Offline'
-                : 'Offline'}
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={marksOpen}
-          onClick={() => {
-            closePanels();
-            setMarksOpen(!marksOpen);
-          }}
-          title="Your highlights, bookmarks and where you stopped reading"
-        >
-          Marks
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={askOpen}
-          onClick={() => {
-            closePanels();
-            setAskOpen(!askOpen);
-            setAskUsed(true);
-          }}
-          title="Ask a question, answered from passages in the library"
-        >
-          Ask
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={elsewhere}
-          onClick={() => {
-            closePanels();
-            setElsewhere(!elsewhere);
-          }}
-          title="Authors and works the library links to but does not hold"
-        >
-          Elsewhere
-        </button>
+        {editionId && (
+          <button
+            type="button"
+            className="quiet offline-state"
+            aria-pressed={panel === 'downloads'}
+            onClick={() => togglePanel('downloads')}
+            title="Download editions to read and search them without a connection"
+          >
+            {downloading.has(editionId)
+              ? `Downloading ${Math.round((downloading.get(editionId) ?? 0) * 100)}%`
+              : downloaded?.some((d) => d.id === editionId && d.latest_version)
+                ? 'Update download'
+                : downloaded?.some((d) => d.id === editionId)
+                  ? '✓ Downloaded'
+                  : 'Download for offline'}
+          </button>
+        )}
         {hasPages && (
           <button
             type="button"
@@ -612,18 +565,6 @@ export function ReaderPane() {
             Check text
           </button>
         )}
-        <button
-          type="button"
-          className="quiet"
-          aria-pressed={shelfOpen}
-          onClick={() => {
-            closePanels();
-            setShelfOpen(!shelfOpen);
-          }}
-          title="Books and papers you upload for yourself"
-        >
-          Shelf
-        </button>
       </div>
 
       {offline && (
@@ -638,42 +579,42 @@ export function ReaderPane() {
       )}
 
       {askUsed && (
-        <div className="ask-wrap" hidden={!askOpen}>
+        <div className="ask-wrap" hidden={panel !== 'ask'}>
           <Ask
             editionId={editionId}
             editionLabel={edition?.abbreviation ?? undefined}
-            onClose={() => setAskOpen(false)}
+            onClose={closePanels}
           />
         </div>
       )}
-      {askOpen ? null : shelfOpen ? (
+      {panel === 'ask' ? null : panel === 'shelf' ? (
         <Shelf
           offline={offline}
           onChanged={reloadEditions}
-          onClose={() => setShelfOpen(false)}
+          onClose={closePanels}
           onOpen={(id) => {
-            setShelfOpen(false);
+            closePanels();
             void openEdition(id);
           }}
         />
-      ) : downloadsOpen ? (
+      ) : panel === 'downloads' ? (
         <Downloads
           editions={editions ?? []}
           groups={groups}
           editionId={editionId}
           offline={offline}
-          onClose={() => setDownloadsOpen(false)}
+          onClose={closePanels}
         />
-      ) : marksOpen ? (
+      ) : panel === 'marks' ? (
         <Marks
           editions={editions ?? []}
           editionId={editionId}
           onOpenMark={openMark}
           onOpenPosition={openPosition}
-          onClose={() => setMarksOpen(false)}
+          onClose={closePanels}
         />
-      ) : elsewhere ? (
-        <Elsewhere onClose={() => setElsewhere(false)} />
+      ) : panel === 'elsewhere' ? (
+        <Elsewhere onClose={closePanels} />
       ) : checking && hasPages && editionId && sectionId && !results ? (
         <div className="reader-text">
           <CheckText
@@ -820,7 +761,7 @@ function SearchResults({
   };
   return (
     <div className="reader-text search-results">
-      <div className="search-head">
+      <PanelHeader title="Search" onClose={onClose}>
         <fieldset className="segmented" aria-label="Search in">
           <button
             type="button"
@@ -837,10 +778,7 @@ function SearchResults({
             Whole library
           </button>
         </fieldset>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to reading
-        </button>
-      </div>
+      </PanelHeader>
       {state.hits === null ? (
         <p className="muted">Searching…</p>
       ) : state.hits.length === 0 ? (

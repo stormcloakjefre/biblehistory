@@ -11,6 +11,7 @@ import {
   setBudget,
   type UserBudget,
 } from '../api.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession } from '../session.ts';
 
 const usd = (n: number) => (n > 0 && n < 0.01 ? '< $0.01' : `$${n.toFixed(2)}`);
@@ -39,12 +40,7 @@ export function AiUsage({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="ai-usage">
-      <div className="search-head">
-        <h3>AI use this month</h3>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to Ask
-        </button>
-      </div>
+      <PanelHeader title="AI use this month" closeLabel="Back to Ask" onClose={onClose} />
       {error && <p className="reader-notice">{error}</p>}
       {mine && (
         <>

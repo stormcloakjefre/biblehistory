@@ -146,7 +146,8 @@ const bodyText = (page) => page.locator('.prose').innerText();
   await I.screenshot({ path: `${out}/ipad-merged.png` });
 
   // Device check opens.
-  await I.click('text=This device');
+  await I.getByRole('button', { name: 'Account' }).click();
+  await I.click('text=Storage & offline');
   await I.waitForSelector('dialog.device-check');
   log(
     'device check:',
