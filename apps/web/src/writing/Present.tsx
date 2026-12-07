@@ -19,6 +19,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type * as Y from 'yjs';
+import { AiTextMark } from './aiMark.ts';
 import { CitationNode } from './citationNode.ts';
 import { DocLinkNode } from './docLinks.ts';
 
@@ -137,6 +138,7 @@ export function Present({
         StarterKit.configure({ undoRedo: false }),
         CitationNode,
         DocLinkNode,
+        AiTextMark,
         Collaboration.configure({ document: doc }),
       ],
       editorProps: { attributes: { class: 'present-text' } },

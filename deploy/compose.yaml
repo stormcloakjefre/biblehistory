@@ -45,6 +45,9 @@ services:
       # The embedding model for semantic search (4.1), downloaded once (~130 MB).
       # Embed the shared library once: docker compose exec api node dist/embed.js
       MODEL_DIR: /data/models
+      # Ask (4.2): provider keys from deploy/.env; unset keeps Ask off.
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - library_files:/data/library
       - models:/data/models

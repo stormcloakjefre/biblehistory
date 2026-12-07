@@ -3,6 +3,7 @@
  * passwords, and the API connected as the restricted rlw_app role.
  * Needs TEST_DATABASE_ADMIN_URL and TEST_APP_PASSWORD (see .env.example).
  */
+
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { createDb, type Db, migrate } from '@rlw/db';
 import pg from 'pg';
 import { buildApp } from '../src/app.ts';
+import type { Adapters } from '../src/ask.ts';
 import { hashPassword } from '../src/auth.ts';
 import type { Embedder } from '../src/embeddings.ts';
 
@@ -44,7 +46,9 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(opts: { embedder?: Embedder } = {}): Promise<Harness> {
+export async function startHarness(
+  opts: { embedder?: Embedder; adapters?: Adapters } = {},
+): Promise<Harness> {
   const dbName = `rlw_test_${randomBytes(4).toString('hex')}`;
   const server = new pg.Client({ connectionString: adminBase });
   await server.connect();
@@ -77,6 +81,7 @@ export async function startHarness(opts: { embedder?: Embedder } = {}): Promise<
     db,
     logger: false,
     embedder: opts.embedder ?? null,
+    adapters: opts.adapters ?? {},
     config: {
       databaseUrl: '',
       appOrigin: ORIGIN,

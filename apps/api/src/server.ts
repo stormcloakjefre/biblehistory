@@ -1,12 +1,13 @@
 import { createDb, sql } from '@rlw/db';
 import { buildApp } from './app.ts';
+import { adaptersFromEnv } from './ask.ts';
 import { loadConfig } from './config.ts';
 import { localEmbedder } from './embeddings.ts';
 
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
 const embedder = config.embeddings ? localEmbedder(config.modelDir ?? null) : null;
-const app = await buildApp({ db, config, embedder });
+const app = await buildApp({ db, config, embedder, adapters: adaptersFromEnv() });
 
 const purge = setInterval(() => {
   sql`select core.session_purge_expired()`

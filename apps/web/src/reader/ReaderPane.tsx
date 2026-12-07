@@ -19,6 +19,7 @@ import {
 } from '../api.ts';
 import type { Mark, ReadingPosition } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { Ask } from './Ask.tsx';
 import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
@@ -101,6 +102,9 @@ export function ReaderPane() {
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
   const [elsewhere, setElsewhere] = useState(false);
+  /** Ask (4.2): open, and kept mounted once used so a conversation survives a look at its evidence. */
+  const [askOpen, setAskOpen] = useState(false);
+  const [askUsed, setAskUsed] = useState(false);
   /** Showing the original pages of a PDF instead of the text (3.1). */
   const [pagesOpen, setPagesOpen] = useState(false);
   /** Checking the text against the pages (3.3); the passage to start at, if any. */
@@ -371,6 +375,7 @@ export function ReaderPane() {
     () =>
       onOpenInReader((t) => {
         setNotice(null);
+        setAskOpen(false);
         if (t.sectionId)
           goRef.current(
             { edition: t.editionId, section: { [t.editionId]: t.sectionId } },
@@ -550,6 +555,18 @@ export function ReaderPane() {
         <button
           type="button"
           className="quiet"
+          aria-pressed={askOpen}
+          onClick={() => {
+            setAskOpen(!askOpen);
+            setAskUsed(true);
+          }}
+          title="Ask a question, answered from passages in the library"
+        >
+          Ask
+        </button>
+        <button
+          type="button"
+          className="quiet"
           aria-pressed={elsewhere}
           onClick={() => {
             setElsewhere(!elsewhere);
@@ -613,7 +630,16 @@ export function ReaderPane() {
         </p>
       )}
 
-      {shelfOpen ? (
+      {askUsed && (
+        <div className="ask-wrap" hidden={!askOpen}>
+          <Ask
+            editionId={editionId}
+            editionLabel={edition?.abbreviation ?? undefined}
+            onClose={() => setAskOpen(false)}
+          />
+        </div>
+      )}
+      {askOpen ? null : shelfOpen ? (
         <Shelf
           offline={offline}
           onChanged={reloadEditions}

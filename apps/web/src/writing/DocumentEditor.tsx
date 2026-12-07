@@ -8,6 +8,7 @@ import { downloadMarkdown } from '../export/ExportDialog.tsx';
 import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../local/store.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 import { setActiveEditor } from './activeEditor.ts';
+import { AiTextMark } from './aiMark.ts';
 import { Backlinks } from './Backlinks.tsx';
 import { BlockIds } from './blockIds.ts';
 import { CiteSource } from './CiteSource.tsx';
@@ -280,6 +281,7 @@ function Body({
         BlockIds,
         CitationNode,
         DocLinkNode,
+        AiTextMark,
         FlashBlock,
       ],
       editorProps: { attributes: { class: 'prose', 'aria-label': 'Body' } },
