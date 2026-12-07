@@ -117,3 +117,79 @@ export function offsetAt(
   }
   return null;
 }
+
+/**
+ * Where an offset in `before` lands in `after`, when a correction changed
+ * the text (3.3). Characters are aligned (the longest common subsequence of
+ * the changed middle), so text between two corrections keeps its place and
+ * an offset inside a corrected word stays inside the new one.
+ */
+export function offsetMap(before: string, after: string): (offset: number) => number {
+  const a = [...before];
+  const b = [...after];
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail++;
+  const n = a.length - head - tail;
+  const m = b.length - head - tail;
+  // to[i]: where old offset head + i lands, for i in 0..n.
+  const to = new Array<number>(n + 1);
+  if (n * m > 4_000_000) {
+    // Too long to align: spread the changed stretch evenly.
+    for (let i = 0; i <= n; i++) to[i] = head + Math.round((i * m) / Math.max(1, n));
+  } else {
+    const w = m + 1;
+    const len = new Uint32Array((n + 1) * w);
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        len[i * w + j] =
+          a[head + i] === b[head + j]
+            ? (len[(i + 1) * w + j + 1] as number) + 1
+            : Math.max(len[(i + 1) * w + j] as number, len[i * w + j + 1] as number);
+    let i = 0;
+    let j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && a[head + i] === b[head + j]) {
+        to[i++] = head + j++;
+      } else if (
+        j < m &&
+        (i === n || (len[i * w + j + 1] as number) >= (len[(i + 1) * w + j] as number))
+      ) {
+        j++;
+      } else {
+        to[i++] = head + j;
+      }
+    }
+    to[n] = head + m;
+  }
+  return (o) => {
+    if (o <= head) return o;
+    if (o >= a.length - tail) return o + (b.length - a.length);
+    return to[o - head] as number;
+  };
+}
+
+/** A passage's line boxes after its text was corrected: the same boxes, new offsets. */
+export function remapGeometry(lines: LineBox[], map: (offset: number) => number): LineBox[] {
+  return lines.map((l) => {
+    const start = map(l.start);
+    const end = Math.max(start, map(l.end));
+    const out: LineBox = { ...l, start, end };
+    if (l.stops) {
+      const seen = new Set<number>();
+      out.stops = l.stops
+        .map(([c, x]): [number, number] => [
+          Math.min(end - start, Math.max(0, map(l.start + c) - start)),
+          x,
+        ])
+        .filter(([c]) => !seen.has(c) && Boolean(seen.add(c)));
+    }
+    return out;
+  });
+}

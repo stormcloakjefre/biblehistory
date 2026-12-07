@@ -340,3 +340,38 @@ export class UploadFailed extends ApiError {
     super(status, code);
   }
 }
+
+// ------------------------------------------------- checking text (3.3)
+
+export interface Corrected {
+  passage: Pick<
+    Passage,
+    'id' | 'text' | 'text_version' | 'text_status' | 'ocr_confidence' | 'geometry'
+  >;
+  /** Marks found again in the corrected text. */
+  moved: number;
+  /** Marks over words that changed: their owner decides. */
+  needs_review: number;
+}
+
+/** Correct a passage of a book you uploaded, or (same text, checked) mark it checked. */
+export const correctPassage = (
+  passageId: string,
+  body: { text: string; text_version: number; checked: boolean },
+) => request<Corrected>('POST', `/api/library/passages/${passageId}/text`, body);
+
+export interface PassageRevision {
+  text_version: number;
+  text: string;
+  reason: 'reingest' | 'ocr_correction' | 'user_correction';
+  created_at: string;
+}
+export const fetchPassageRevisions = (passageId: string) =>
+  request<{ revisions: PassageRevision[] }>(
+    'GET',
+    `/api/library/passages/${passageId}/revisions`,
+  ).then((r) => r.revisions);
+
+/** Keep a mark whose words were corrected, on the corrected words. */
+export const acceptAnchor = (anchorId: string) =>
+  request<{ exact: string }>('POST', `/api/study/anchors/${anchorId}/accept`);

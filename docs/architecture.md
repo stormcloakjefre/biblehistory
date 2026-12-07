@@ -1221,6 +1221,26 @@ quotation safe. Not done here: image clean-up before recognition (deskew,
 despeckle, as OCRmyPDF does) and Kraken for polytonic Greek; both can be
 added in the worker without changing anything else.
 
+*Built in 3.3 (checking text):* **Check text** in the reader (for an
+uploaded PDF) shows one passage at a time under the part of the original
+page it was read from (pdf.js draws just the lines' box), with its status
+and recognition confidence. The text can be corrected there, or marked as
+matching the page (`POST /api/library/passages/:id/text`, status `verified`;
+a stale `text_version` is refused). **Next to check** walks the passages not
+yet checked. The text guard keeps every earlier wording
+(`passage_revision`, `GET /api/library/passages/:id/revisions`), and any one
+can be put back. Line boxes, markup and page breaks are carried to the new
+text by aligning the old and new characters (`offsetMap`, `remapGeometry`
+in `@rlw/core`), so the page view still lines up. Every mark and citation
+over the passage is then found again from its quoted words and context
+(`relocateAnchor`): one that is found moves with the text (`reanchored`);
+one over words that were themselves corrected is flagged `needs_review`.
+Its owner sees what it was made on and can **Keep on the corrected words**
+(`POST /api/study/anchors/:id/accept`): its ends are carried through the
+correction, and a quotation of it takes the corrected words and must be
+checked again. Only the owner of an uploaded book can correct it
+(row-level security), and a licence-locked edition refuses in its guard.
+
 ### Phase 4: AI research
 Chunking + embedding jobs, hybrid search UI, grounded Q&A with evidence
 panel, compare-authors-on-a-passage, summarise-section, project-aware

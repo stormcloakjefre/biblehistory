@@ -34,7 +34,7 @@ function measureFor(text: string) {
 }
 
 const pdfCache = new Map<string, Promise<Pdf>>();
-function openPdf(editionId: string): Promise<Pdf> {
+export function openPdf(editionId: string): Promise<Pdf> {
   let p = pdfCache.get(editionId);
   if (!p) {
     p = loadPdfJs().then(
