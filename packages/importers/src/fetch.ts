@@ -6,6 +6,7 @@ import type { CatalogueEntry } from './catalogue.ts';
 import { parseGutenbergHtml } from './gutenberg.ts';
 import type { ImportedEdition } from './model.ts';
 import { parseThml } from './thml.ts';
+import { parsePdf } from './upload.ts';
 import { parseUsfmEdition } from './usfm.ts';
 
 export interface Fetched {
@@ -48,14 +49,31 @@ export async function fetchEntry(entry: CatalogueEntry, from?: string): Promise<
   if (!('url' in entry.terms))
     throw new Error(`${entry.key}: ${entry.format} sources need a terms URL`);
   const terms = await get(entry.terms.url, from);
+  const termsFile = {
+    bytes: terms,
+    filename: basename(new URL(entry.terms.url).pathname),
+    mediaType: 'text/html',
+  };
+  if (entry.format === 'archive-pdf') {
+    if (!entry.pdf) throw new Error(`${entry.key}: archive-pdf sources need pdf settings`);
+    const {
+      title: _t,
+      author: _a,
+      ...edition
+    } = await parsePdf(bytes, {
+      ...entry.pdf,
+      chapter: new RegExp(entry.pdf.chapter),
+    });
+    return {
+      original: { bytes, filename, mediaType: 'application/pdf' },
+      terms: termsFile,
+      edition,
+    };
+  }
   const html = entry.format === 'gutenberg-html';
   return {
     original: { bytes, filename, mediaType: html ? 'text/html' : 'application/xml' },
-    terms: {
-      bytes: terms,
-      filename: basename(new URL(entry.terms.url).pathname),
-      mediaType: 'text/html',
-    },
+    terms: termsFile,
     edition: html ? parseGutenbergHtml(strFromU8(bytes)) : parseThml(strFromU8(bytes)),
   };
 }

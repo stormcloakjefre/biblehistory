@@ -75,7 +75,7 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     rightsNote:
       'In the shared library (Project Gutenberg): The Person and Work of the Holy Spirit, How to Bring Men to Christ, The Fundamental Doctrines of the Christian Faith, How to Succeed in the Christian Life. How to Pray is in the owner library (CCEL). Later works: verify title and edition',
     provider: 'Project Gutenberg',
-    url: 'https://www.gutenberg.org/',
+    url: 'https://www.gutenberg.org/ebooks/search/?query=Torrey',
     priority: 'HIGH',
   },
   {
@@ -89,7 +89,7 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     rightsNote:
       "In the shared library (Project Gutenberg): Humility, Lord Teach Us To Pray, The Ministry of Intercession, Holy in Christ, The Master's Indwelling, Jesus Himself, Money. With Christ in the School of Prayer, Absolute Surrender, The True Vine and Waiting on God are in the owner library (CCEL)",
     provider: 'Project Gutenberg',
-    url: 'https://www.gutenberg.org/',
+    url: 'https://www.gutenberg.org/ebooks/search/?query=Andrew+Murray',
     priority: 'HIGH',
   },
   {
@@ -141,11 +141,11 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     tradition: 'Christian and Missionary Alliance',
     themes: 'Missions, healing, deeper Christian life',
     works: 'The Fourfold Gospel; The Gospel of Healing',
-    rightsStatus: 'unverified',
+    rightsStatus: 'public_domain_candidate',
     rightsNote:
-      'Days of Heaven upon Earth is in the shared library (Project Gutenberg). Check other titles and editions',
-    provider: 'Christian and Missionary Alliance',
-    url: 'https://www.cmalliance.org/',
+      'Died 1919. The Gospel of Healing (1915 edition) and Days of Heaven upon Earth are in the library; other titles before 1931 are candidates',
+    provider: 'Internet Archive',
+    url: 'https://archive.org/details/gospelofhealing0000absi',
     priority: 'HIGH',
   },
   {
@@ -155,10 +155,11 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     tradition: 'Early Pentecostal',
     themes: 'Faith, healing, Holy Spirit, evangelism',
     works: 'Ever Increasing Faith; Faith That Prevails',
-    rightsStatus: 'unverified',
-    rightsNote: 'Check original publication date; later compilations may be copyrighted',
+    rightsStatus: 'public_domain_candidate',
+    rightsNote:
+      'Died 1947. Ever-Increasing Faith (1924 first edition) is in the library. Later compilations (e.g. Faith That Prevails, 1938; edited collections) need checking',
     provider: 'Internet Archive',
-    url: 'https://archive.org/',
+    url: 'https://archive.org/details/everincreasingfa00wigg_0',
     priority: 'HIGH',
   },
   {
@@ -169,9 +170,10 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     themes: 'Healing, faith, Christ the Healer',
     works: 'Christ the Healer',
     rightsStatus: 'public_domain_candidate',
-    rightsNote: '1924 original is a US public-domain candidate; verify exact edition',
+    rightsNote:
+      'Christ the Healer (1924) is public domain in the US, but Bosworth died 1958, so not in life-plus-70 countries until 2029; later revised editions are in copyright',
     provider: 'Internet Archive',
-    url: 'https://archive.org/',
+    url: 'https://archive.org/details/christhealerserm00bosw_0',
     priority: 'HIGH',
   },
   {
@@ -194,10 +196,11 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     tradition: 'Pentecostal / Foursquare',
     themes: 'Evangelism, preaching, healing',
     works: 'This Is That; early sermons and publications',
-    rightsStatus: 'unverified',
-    rightsNote: 'Check title and publication year',
-    provider: 'Foursquare',
-    url: 'https://www.foursquare.org/',
+    rightsStatus: 'public_domain_candidate',
+    rightsNote:
+      'Died 1944. This Is That (1919; 1921 printing) is in the library. Later books (after 1930) need checking',
+    provider: 'Internet Archive',
+    url: 'https://archive.org/details/thisisthatperson00mcphrich',
     priority: 'MEDIUM',
   },
   {
@@ -298,10 +301,11 @@ export const EXTERNAL_RESOURCES: ExternalResource[] = [
     tradition: 'Christian and Missionary Alliance / Evangelical',
     themes: 'Worship, attributes of God, spiritual formation',
     works: 'The Pursuit of God; The Knowledge of the Holy; The Root of the Righteous',
-    rightsStatus: 'public_domain_candidate',
-    rightsNote: 'Work-by-work review; verify public-domain listing and exact edition',
+    rightsStatus: 'unverified',
+    rightsNote:
+      'Died 1963. The Pursuit of God (1948) is public domain in the US only (copyright not renewed), not in life-plus-70 countries until 2034; most other Tozer books are in copyright',
     provider: 'Project Gutenberg',
-    url: 'https://www.gutenberg.org/ebooks/search/?query=Tozer',
+    url: 'https://www.gutenberg.org/ebooks/25141',
     priority: 'HIGH',
   },
   {
