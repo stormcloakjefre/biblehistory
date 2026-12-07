@@ -154,6 +154,14 @@ docs/
   documents as Markdown + Pandoc footnotes and as ProseMirror JSON; notes;
   highlights and bookmarks as W3C Web Annotation JSON-LD; citations and
   bibliography as CSL-JSON; and a manifest of editions with content hashes.
+  *Built in 1.6 (v1):* the Export button makes a .zip on the device
+  (`apps/web/src/export/`): writing as Markdown with front matter (a series is
+  a numbered folder), highlights and bookmarks, `SOURCES.md` (sources and
+  licences, with credit lines), `sources.csl.json`, and `library.jsonld`
+  (schema.org documents and series; marks as Web Annotations with
+  TextQuoteSelectors). Library texts are never included, only marked passages.
+  Each document can also be downloaded alone as `.md`. Pandoc footnotes,
+  ProseMirror JSON and the content-hash manifest come with citations (Phase 2).
 * **Backups:** nightly `pg_dump` + file sync to cheap off-site object
   storage (Backblaze B2 or Cloudflare R2; cents per month at this size),
   30 daily + 12 monthly copies kept, and a documented, tested restore drill.

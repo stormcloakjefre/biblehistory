@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panels';
 import { DeviceCheck } from './DeviceCheck.tsx';
+import { ExportDialog } from './export/ExportDialog.tsx';
 import { ReaderPane } from './reader/ReaderPane.tsx';
 import { SyncBadge } from './SyncBadge.tsx';
 import { useSession } from './session.ts';
@@ -23,6 +24,7 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
   const { user } = useSession();
   const wide = useWide();
   const [checking, setChecking] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [tab, setTab] = useState<'read' | 'write'>(() =>
     localStorage.getItem('rlw:tab') === 'write' ? 'write' : 'read',
   );
@@ -42,6 +44,9 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
         <span className="brand">Research Library</span>
         <span className="spacer" />
         <SyncBadge />
+        <button type="button" className="quiet" onClick={() => setExporting(true)}>
+          Export
+        </button>
         <button type="button" className="quiet" onClick={() => setChecking(true)}>
           This device
         </button>
@@ -86,6 +91,7 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
         </div>
       )}
       {checking && <DeviceCheck onClose={() => setChecking(false)} />}
+      {exporting && <ExportDialog onClose={() => setExporting(false)} />}
     </div>
   );
 }
