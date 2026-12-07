@@ -22,10 +22,12 @@ export function DocumentList({
   selected,
   onOpen,
   onImport,
+  onReview,
 }: {
   selected: string | null;
   onOpen: (id: string) => void;
   onImport: () => void;
+  onReview: () => void;
 }) {
   const { store } = useSession();
   const docs = useStoreQuery(() => store.listDocuments(), []);
@@ -87,6 +89,9 @@ export function DocumentList({
         </button>
         <button type="button" className="quiet" onClick={onImport}>
           Import…
+        </button>
+        <button type="button" className="quiet" onClick={onReview}>
+          Check citations
         </button>
       </div>
       <div className="doc-list-filters">

@@ -3,6 +3,7 @@ export * from './bible.ts';
 export * from './books.ts';
 export * from './citation.ts';
 export * from './markdown.ts';
+export * from './quotation.ts';
 export * from './reference.ts';
 export * from './search-fold.ts';
 export * from './text.ts';
