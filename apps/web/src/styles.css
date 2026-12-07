@@ -1203,3 +1203,268 @@ button.danger {
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   font-size: 0.88rem;
 }
+
+/* ------------------------------------------------ series in the writing list */
+.doc-list-filters {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+.doc-list-filters select {
+  flex: 0 1 45%;
+  min-width: 0;
+}
+.doc-list-filters input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.series-head {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-bottom: 0.4rem;
+}
+.doc-list li.in-series {
+  display: flex;
+  align-items: stretch;
+}
+.doc-list li.in-series .doc-item {
+  flex: 1;
+  min-width: 0;
+}
+.doc-list .order {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.doc-list .order button {
+  min-width: 2.2rem;
+  padding: 0.15rem;
+}
+
+/* ---------------------------------------------------- importing your writing */
+.import {
+  padding: 1rem 1.25rem;
+  overflow: auto;
+}
+.file-pick {
+  display: inline-block;
+  margin: 0.5rem 0 1rem;
+}
+.file-pick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.file-pick span {
+  display: inline-block;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.file-pick input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.import-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+.import-list li {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.import-list li > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.import-list input[type="checkbox"] {
+  margin-top: 0.55rem;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.import-title {
+  font: inherit;
+  font-weight: 600;
+  width: 100%;
+}
+.import-bad {
+  opacity: 0.75;
+}
+.import-bad .small {
+  color: var(--danger);
+}
+.import-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+/* -------------------------------------------------------------- preaching */
+.present-btn {
+  font-weight: 600;
+}
+.present {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  --p-bg: #ffffff;
+  --p-text: #1a1a1a;
+  --p-muted: #6b6b6b;
+  --p-panel: rgba(245, 245, 245, 0.97);
+  background: var(--p-bg);
+  color: var(--p-text);
+}
+.present.theme-warm {
+  --p-bg: #f6ecd9;
+  --p-text: #2b2116;
+  --p-muted: #7a6a55;
+  --p-panel: rgba(238, 225, 200, 0.97);
+}
+.present.theme-dark {
+  --p-bg: #000000;
+  --p-text: #d9d4c9;
+  --p-muted: #8a857b;
+  --p-panel: rgba(28, 28, 28, 0.97);
+  color-scheme: dark;
+}
+.present-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: max(2rem, env(safe-area-inset-top)) var(--present-margin) 40vh;
+  font-family: var(--serif);
+  font-size: var(--present-size);
+  line-height: var(--present-spacing);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: default;
+}
+.present-title {
+  font-size: 1.35em;
+  line-height: 1.2;
+  margin: 0 0 0.8em;
+}
+.present-text {
+  outline: none;
+}
+.present-text h1 {
+  font-size: 1.3em;
+}
+.present-text h2 {
+  font-size: 1.15em;
+}
+.present-text h3 {
+  font-size: 1.05em;
+}
+.present-text h1,
+.present-text h2,
+.present-text h3 {
+  line-height: 1.25;
+  margin: 1.2em 0 0.5em;
+}
+.present-text p {
+  margin: 0 0 0.75em;
+}
+.present-text blockquote {
+  margin: 0 0 0.75em;
+  padding-left: 0.8em;
+  border-left: 0.15em solid var(--p-muted);
+}
+.present-text .ProseMirror-gapcursor,
+.present-text .ProseMirror-selectednode {
+  outline: none;
+}
+.present-end {
+  text-align: center;
+  color: var(--p-muted);
+  font-size: 0.6em;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  margin-top: 2em;
+}
+.present-corner {
+  position: absolute;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  display: flex;
+  gap: 1rem;
+  font: 600 1rem var(--sans);
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.present-controls {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  max-height: 80vh;
+  overflow: auto;
+  padding: max(0.75rem, env(safe-area-inset-top)) 1rem 0.75rem;
+  background: var(--p-panel);
+  color: var(--p-text);
+  font: 1rem var(--sans);
+  box-shadow: 0 2px 16px rgba(0, 0, 0, 0.25);
+}
+.present .present-controls button,
+.present .present-controls select {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 1rem;
+}
+.present-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+}
+.present-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.present-group button[aria-pressed="true"] {
+  outline: 2px solid currentColor;
+}
+.present-value {
+  min-width: 2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.present-outline {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 0.75rem;
+  border-top: 1px solid rgba(127, 127, 127, 0.3);
+  padding-top: 0.5rem;
+}
+.present .present-controls .present-outline button {
+  text-align: left;
+  color: inherit;
+}
+.present-outline .level-3 {
+  padding-left: 1.5rem;
+}
+.present-hint {
+  color: var(--p-muted);
+  margin: 0.75rem 0 0;
+}

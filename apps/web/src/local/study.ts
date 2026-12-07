@@ -20,6 +20,8 @@ export const STUDY_TABLES = [
   'study.tag',
   'study.tagging',
   'study.reading_position',
+  'writing.project',
+  'writing.project_item',
 ] as const;
 export type StudyTable = (typeof STUDY_TABLES)[number];
 export const isStudyTable = (t: string): t is StudyTable =>
@@ -65,8 +67,16 @@ const COLUMNS: Record<StudyTable, { key: string; cols: string[] }> = {
     key: 'edition_id',
     cols: ['edition_id', 'section_id', 'passage_id', 'char_offset', 'device_label', 'updated_at'],
   },
+  'writing.project': {
+    key: 'id',
+    cols: ['id', 'title', 'description', 'kind', 'status', 'updated_at', 'deleted_at'],
+  },
+  'writing.project_item': {
+    key: 'id',
+    cols: ['id', 'project_id', 'document_id', 'sort_key', 'updated_at', 'deleted_at'],
+  },
 };
-const local = (t: StudyTable) => t.slice('study.'.length);
+const local = (t: StudyTable) => t.slice(t.indexOf('.') + 1);
 
 /** The fields the server accepts for each table (the rest are the server's own). */
 const SENT: Record<StudyTable, string[]> = {
@@ -77,7 +87,25 @@ const SENT: Record<StudyTable, string[]> = {
   'study.tag': COLUMNS['study.tag'].cols,
   'study.tagging': COLUMNS['study.tagging'].cols,
   'study.reading_position': COLUMNS['study.reading_position'].cols,
+  'writing.project': COLUMNS['writing.project'].cols,
+  'writing.project_item': COLUMNS['writing.project_item'].cols,
 };
+
+export type ProjectKind = 'general' | 'sermon_series' | 'book' | 'article_series' | 'study';
+export interface Project {
+  id: string;
+  title: string;
+  description: string | null;
+  kind: ProjectKind;
+  status: string;
+  updated_at: string;
+}
+export interface ProjectItem {
+  id: string;
+  project_id: string;
+  document_id: string;
+  sort_key: string;
+}
 
 /** The six highlight colours. Their names are the user's to change ("Promise", "Christology"…). */
 export const DEFAULT_STYLES = [
@@ -406,6 +434,126 @@ export class StudyStore {
     );
   }
 
+  // ------------------------------------------- series and other projects
+  projects(): Promise<Project[]> {
+    return this.db.query<Project>(
+      `select id, title, description, kind, status, updated_at from project
+        where deleted_at is null order by lower(title)`,
+    );
+  }
+
+  /** Which project each document is in (documents in none are absent). */
+  async placements(): Promise<ProjectItem[]> {
+    return this.db.query<ProjectItem>(
+      `select i.id, i.project_id, i.document_id, i.sort_key from project_item i
+         join project p on p.id = i.project_id and p.deleted_at is null
+        where i.deleted_at is null order by i.project_id, i.sort_key`,
+    );
+  }
+
+  async createProject(title: string, kind: ProjectKind = 'sermon_series'): Promise<string> {
+    const id = crypto.randomUUID();
+    await this.write(
+      this.put('writing.project', {
+        id,
+        title: title.trim().slice(0, 300) || 'Untitled series',
+        description: null,
+        kind,
+        status: 'drafting',
+        updated_at: now(),
+        deleted_at: null,
+      }),
+    );
+    return id;
+  }
+
+  updateProject(id: string, patch: Partial<Pick<Project, 'title' | 'description' | 'kind'>>) {
+    return this.patch('writing.project', id, patch);
+  }
+
+  /** Delete a series; its documents stay, outside any series. */
+  deleteProject(id: string) {
+    return this.serial(async () => {
+      const t = now();
+      const items = await this.db.query<Row>(
+        'select * from project_item where project_id = ? and deleted_at is null',
+        [id],
+      );
+      const [row] = await this.db.query<Row>('select * from project where id = ?', [id]);
+      if (!row) return;
+      await this.write([
+        ...items.flatMap((i) =>
+          this.put('writing.project_item', { ...i, deleted_at: t, updated_at: t }),
+        ),
+        ...this.put('writing.project', { ...row, deleted_at: t, updated_at: t }),
+      ]);
+    });
+  }
+
+  /**
+   * Put a document in one series (or none), at the end. The place has an id
+   * derived from the series and document, so two devices doing this offline
+   * agree.
+   */
+  setDocumentProject(documentId: string, projectId: string | null) {
+    return this.serial(async () => {
+      const t = now();
+      const current = await this.db.query<Row>(
+        'select * from project_item where document_id = ? and deleted_at is null',
+        [documentId],
+      );
+      const stmts: Statement[] = [];
+      for (const i of current)
+        if (i.project_id !== projectId)
+          stmts.push(...this.put('writing.project_item', { ...i, deleted_at: t, updated_at: t }));
+      if (projectId && !current.some((i) => i.project_id === projectId)) {
+        const [last] = await this.db.query<{ k: string | null }>(
+          'select max(sort_key) as k from project_item where project_id = ? and deleted_at is null',
+          [projectId],
+        );
+        stmts.push(
+          ...this.put('writing.project_item', {
+            id: await derivedId(`${this.userId}:item:${projectId}:${documentId}`),
+            project_id: projectId,
+            document_id: documentId,
+            sort_key: nextKey(last?.k ?? null),
+            updated_at: t,
+            deleted_at: null,
+          }),
+        );
+      }
+      if (stmts.length) await this.write(stmts);
+    });
+  }
+
+  /** Swap a document with its neighbour in the series order. */
+  moveInProject(projectId: string, documentId: string, by: -1 | 1) {
+    return this.serial(async () => {
+      const items = await this.db.query<Row>(
+        `select * from project_item where project_id = ? and deleted_at is null
+          order by sort_key, id`,
+        [projectId],
+      );
+      const i = items.findIndex((x) => x.document_id === documentId);
+      const j = i + by;
+      const a = items[i];
+      const b = items[j];
+      if (!a || !b) return;
+      const t = now();
+      // Give every item a fresh, distinct key in the new order.
+      [items[i], items[j]] = [b, a];
+      const stmts: Statement[] = [];
+      for (const [n, item] of items.entries()) {
+        const key = String(n + 1).padStart(4, '0');
+        if (item.sort_key !== key)
+          stmts.push(
+            ...this.put('writing.project_item', { ...item, sort_key: key, updated_at: t }),
+          );
+      }
+      await this.write(stmts);
+    });
+  }
+
   // ---------------------------------------------- used by the sync engine
   /** A row from the server. A change of ours still waiting to be sent wins until the server decides. */
   async applyServerRow(table: StudyTable, row: Record<string, unknown>) {
@@ -545,6 +693,12 @@ export class StudyStore {
     await this.db.batch(stmts);
     this.store.localChange();
   }
+}
+
+/** The key after `last` in a series' order ("0001", "0002", …). */
+function nextKey(last: string | null): string {
+  const n = last ? Number.parseInt(last, 10) : 0;
+  return String((Number.isFinite(n) ? n : 0) + 1).padStart(4, '0');
 }
 
 function upsertSql(table: StudyTable): string {

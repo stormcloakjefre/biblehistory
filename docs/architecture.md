@@ -1002,6 +1002,30 @@ only describing it.
     or a whole group, shows the space used, asks the browser for persistent
     storage, and on iPad/iPhone suggests adding the app to the Home Screen.
     The Bible packages are about 10–15 MB each on the device.
+* **1.5c** is in place:
+  * **Preaching mode** (`writing/Present.tsx`): **Present** in the editor opens
+    the document full screen and read-only. Tap the lower part of the screen
+    to go on, the upper part to go back; arrow, page and space keys (page
+    turners, pedals) do the same. The top edge opens the controls: text size,
+    spacing, margins, light/warm/dark, a heading outline, and an optional
+    clock and elapsed timer. Settings are kept per device, the place in each
+    document is remembered, and the screen is kept awake (Screen Wake Lock)
+    where the browser allows it, with the Auto-Lock advice where it does not.
+  * **Importing your own writing** (`writing/importFiles.ts`): Word (.docx),
+    Markdown, plain text and HTML files become documents on the device
+    (several at once, with a kind, a status and optionally a series). Only
+    what the editor supports is kept (headings, paragraphs, lists,
+    quotations, bold, italic, links); scripts and images are dropped. A
+    leading top heading becomes the title. The original file is not kept.
+    Older .doc files are refused with advice to save them as .docx.
+  * **Series** (migration 0008): `writing.project` and `writing.project_item`
+    now sync like the reading layer (newer change wins, deletes are marks).
+    A document's place in a series has an id derived from the account,
+    series and document, so the same move made on two devices offline
+    agrees. The writing list filters by series and shows it in order, with
+    up/down to reorder.
+  * Uploading books you own (PDF, EPUB) to a private shelf is still to come:
+    "Personal uploads v1" in Phase 2.
 
 | Milestone | Contents | Depends on |
 |---|---|---|
@@ -1013,7 +1037,7 @@ only describing it.
 | 1.4 Reading layer | Highlights + styles, bookmarks, tags, reading position + "Continue reading", highlight/bookmark library views and search (all working offline) | 1.3, 1.0b |
 | 1.5 Workspace + notes | Resizable split pane, Tiptap + Yjs editor with block ids, notes (+ note kinds), local autosave, revisions, mobile tab mode | 1.0b |
 | 1.5b Offline reading | Edition packages, "Download for offline" per edition/collection, storage manager, offline full-text search (FTS5), persistent-storage request, iOS install prompt | 1.2, 1.0b |
-| 1.5c Preaching mode | Full-screen read-only presentation of any document on the iPad: large adjustable text, themes, tap or pedal page turns, screen kept awake, works offline (§2.6) | 1.5 |
+| 1.5c Preaching mode + your own writing | Full-screen read-only presentation of any document on the iPad: large adjustable text, themes, tap or pedal page turns, screen kept awake, works offline (§2.6). Import of your own sermons and notes (.docx, Markdown, text, HTML) and sermon series | 1.5 |
 | 1.6 Export v1 | Markdown + JSON-LD + CSL-JSON archive with a "Sources and licences" section (generated on the device, so it also works offline) | 1.4, 1.5 |
 
 ### Phase 2: citations and writing projects
