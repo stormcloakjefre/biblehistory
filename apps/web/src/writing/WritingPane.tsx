@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { EmptyState } from '../EmptyState.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 import { CitationReview } from './CitationReview.tsx';
 import { DocumentEditor } from './DocumentEditor.tsx';
@@ -94,8 +95,10 @@ export function WritingPane() {
             onClose={() => setOpenId(null)}
           />
         ) : (
-          <div className="empty muted">
-            Choose a note or document, start a new one, or import your own files.
+          <div className="empty">
+            <EmptyState title="Nothing open">
+              Choose a note or document, start a new one, or import your own files.
+            </EmptyState>
           </div>
         )}
       </div>

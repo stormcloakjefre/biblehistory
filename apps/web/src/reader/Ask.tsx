@@ -14,6 +14,7 @@ import {
   fetchConversation,
   fetchConversations,
 } from '../api.ts';
+import { EmptyState } from '../EmptyState.tsx';
 import { useActiveEditor } from '../writing/activeEditor.ts';
 import { AiUsage } from './AiUsage.tsx';
 import { openInReader } from './navigate.ts';
@@ -175,7 +176,11 @@ export function Ask({
         </button>
       </div>
 
-      {status && !status.available && <p className="muted">{ERRORS.not_configured}</p>}
+      {status && !status.available && (
+        <EmptyState title="Ask isn’t available yet">
+          It needs an AI service key on the server. Everything else works without it.
+        </EmptyState>
+      )}
       {messages.length === 0 && past.length > 0 && (
         <details className="ask-past">
           <summary>Earlier questions</summary>
@@ -236,31 +241,33 @@ export function Ask({
           {error}
         </p>
       )}
-      <form
-        className="ask-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <textarea
-          value={question}
-          rows={2}
-          maxLength={2000}
-          placeholder={conversation ? 'Ask a follow-up…' : 'Ask a question of your library…'}
-          aria-label="Question"
-          onChange={(e) => setQuestion(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void submit();
-            }
+      {status?.available !== false && (
+        <form
+          className="ask-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
           }}
-        />
-        <button type="submit" disabled={busy || question.trim().length < 3 || !status?.available}>
-          Ask
-        </button>
-      </form>
+        >
+          <textarea
+            value={question}
+            rows={2}
+            maxLength={2000}
+            placeholder={conversation ? 'Ask a follow-up…' : 'Ask a question of your library…'}
+            aria-label="Question"
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          <button type="submit" disabled={busy || question.trim().length < 3 || !status?.available}>
+            Ask
+          </button>
+        </form>
+      )}
       {status && status.spent_usd > 0 && share < 0.8 && (
         <p className="muted ask-spend">
           Paid AI this month: ${status.spent_usd.toFixed(2)} of ${status.limit_usd.toFixed(2)}

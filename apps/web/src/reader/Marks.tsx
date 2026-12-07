@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Edition } from '../api.ts';
+import { EmptyState } from '../EmptyState.tsx';
 import type { Mark, ReadingPosition } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 
@@ -165,11 +166,13 @@ export function Marks({
       )}
 
       {marks === undefined ? null : marks.length === 0 ? (
-        <p className="muted">
-          {text || styleId || tag
-            ? 'Nothing matches.'
-            : 'Nothing yet. Select text in the reader to highlight or bookmark it.'}
-        </p>
+        text || styleId || tag ? (
+          <p className="muted">Nothing matches.</p>
+        ) : (
+          <EmptyState title="Nothing marked yet">
+            Select text in the reader to highlight or bookmark it.
+          </EmptyState>
+        )
       ) : (
         <ol className="hits">
           {marks.map((m) => (

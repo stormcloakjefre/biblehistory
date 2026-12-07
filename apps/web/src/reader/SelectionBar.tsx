@@ -1,7 +1,7 @@
 import type { CitationKind } from '@rlw/core';
 import { type AnchorDraft, bookByOsis, makeAnchor, type PassagePoint } from '@rlw/core';
 import { rangeToPassageRange } from '@rlw/core/dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Edition, Passage } from '../api.ts';
 import type { AnchorInput } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
@@ -11,7 +11,9 @@ interface Selected {
   text: string;
   reference: string;
   anchor: AnchorDraft;
+  /** The selection's top and bottom, in the text's scrolled coordinates. */
   top: number;
+  bottom: number;
   left: number;
 }
 
@@ -83,7 +85,11 @@ export function SelectionBar({
   const styles = useStoreQuery(() => store.study.styles(), []);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [copied, setCopied] = useState(false);
+  const [inserting, setInserting] = useState(false);
   const editor = useActiveEditor();
+  const barRef = useRef<HTMLDivElement>(null);
+  /** Where the bar sits: just above the selection, or below it when there is no room above. */
+  const [barTop, setBarTop] = useState<number | null>(null);
 
   useEffect(() => {
     if (!root) return;
@@ -110,12 +116,14 @@ export function SelectionBar({
       const rect = range.getBoundingClientRect();
       const box = root.getBoundingClientRect();
       setCopied(false);
+      setInserting(false);
       setSelected({
         text: anchor.exact.replace(/\n/g, ' '),
         reference,
         anchor,
         top: rect.top - box.top + root.scrollTop,
-        left: Math.max(0, Math.min(rect.left - box.left, box.width - 480)),
+        bottom: rect.bottom - box.top + root.scrollTop,
+        left: Math.max(0, Math.min(rect.left - box.left, box.width - 520)),
       });
     };
     const onChange = () => {
@@ -184,6 +192,18 @@ export function SelectionBar({
     done();
   };
 
+  // Never cover the words being acted on: measure the bar, then place it.
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!selected || !bar || !root) {
+      setBarTop(null);
+      return;
+    }
+    const gap = 8;
+    const above = selected.top - bar.offsetHeight - gap;
+    setBarTop(above >= root.scrollTop ? above : selected.bottom + gap);
+  }, [selected, root]);
+
   if (!selected) return null;
   const copy = async () => {
     const text = `“${selected.text}” (${selected.reference})`;
@@ -199,7 +219,18 @@ export function SelectionBar({
       className="selection-bar"
       role="toolbar"
       aria-label="Selection"
-      style={{ top: Math.max(0, selected.top - 44), left: selected.left }}
+      ref={barRef}
+      style={{
+        top: barTop ?? selected.top,
+        left: selected.left,
+        visibility: barTop === null ? 'hidden' : undefined,
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && inserting) {
+          e.stopPropagation();
+          setInserting(false);
+        }
+      }}
     >
       <span className="selection-ref">{selected.reference}</span>
       <span className="swatches">
@@ -216,39 +247,62 @@ export function SelectionBar({
           />
         ))}
       </span>
-      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={bookmark}>
-        Bookmark
-      </button>
-      <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={copy}>
-        {copied ? 'Copied' : 'Copy with reference'}
-      </button>
+      <span className="selection-actions">
+        <button
+          type="button"
+          className="quiet"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={bookmark}
+        >
+          Bookmark
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          title="Copy the words with their reference"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={copy}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </span>
       {editor && (
-        <fieldset className="cite-actions" aria-label="Cite in your document">
+        <span className="cite-actions">
           <button
             type="button"
-            title="Insert the words with a footnote"
+            className="quiet insert-button"
+            aria-haspopup="menu"
+            aria-expanded={inserting}
+            title="Put this passage into the open document"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => void cite('quotation')}
+            onClick={() => setInserting(!inserting)}
           >
-            Quote
+            Insert <span aria-hidden="true">▾</span>
           </button>
-          <button
-            type="button"
-            title="Insert a footnote to this passage"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => void cite('reference')}
-          >
-            Cite
-          </button>
-          <button
-            type="button"
-            title="Insert a footnote for your paraphrase of this passage"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => void cite('paraphrase')}
-          >
-            Paraphrase
-          </button>
-        </fieldset>
+          {inserting && (
+            <span className="insert-menu" role="menu" aria-label="Insert into your document">
+              {(
+                [
+                  ['quotation', 'Quote', 'The words, with a footnote'],
+                  ['reference', 'Cite', 'A footnote to this passage'],
+                  ['paraphrase', 'Paraphrase', 'A footnote for your own wording'],
+                ] as const
+              ).map(([kind, label, hint]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="insert-item"
+                  role="menuitem"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => void cite(kind)}
+                >
+                  <span className="insert-label">{label}</span>
+                  <span className="insert-hint">{hint}</span>
+                </button>
+              ))}
+            </span>
+          )}
+        </span>
       )}
     </div>
   );
