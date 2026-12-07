@@ -6,6 +6,7 @@ import type { Edition, Passage } from '../api.ts';
 import type { AnchorInput } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 import { insertCitation, useActiveEditor } from '../writing/activeEditor.ts';
+import { runResearch } from './Ask.tsx';
 
 interface Selected {
   text: string;
@@ -264,6 +265,20 @@ export function SelectionBar({
           onClick={copy}
         >
           {copied ? 'Copied' : 'Copy'}
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          title="What the authors in your library say about this passage (AI)"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() =>
+            runResearch(
+              { kind: 'compare', passage_id: selected.anchor.start.passageId },
+              `Compare the authors on ${selected.reference}`,
+            )
+          }
+        >
+          Compare authors
         </button>
       </span>
       {editor && (

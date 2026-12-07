@@ -18,6 +18,7 @@ import { registerCorrections } from './corrections.ts';
 import { type Embedder, startIndexer } from './embeddings.ts';
 import { registerLibrary } from './library.ts';
 import { registerRevisions } from './revisions.ts';
+import { registerSuggestions } from './suggest.ts';
 import { registerSync } from './sync.ts';
 import { registerUploads } from './uploads.ts';
 import { registerUsage } from './usage.ts';
@@ -188,6 +189,7 @@ export async function buildApp({
   registerCorrections(app, db, requireUser);
   registerAsk(app, db, requireUser, embedder, adapters);
   registerUsage(app, db, requireUser);
+  registerSuggestions(app, db, requireUser, embedder);
   registerUploads(app, db, requireUser, config.storageDir ?? null);
 
   return app;
