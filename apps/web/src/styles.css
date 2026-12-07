@@ -1123,7 +1123,7 @@ input:where([type="checkbox"], [type="radio"]) {
 /* Panels that borrow the reader's frame (shelf, marks, Ask, downloads,
  * elsewhere) are tools, not text: interface face and size. Quoted passages
  * inside them set the serif themselves. */
-.reader-text:where(.shelf, .marks, .ask, .elsewhere, .downloads, .search-results) {
+.reader-text:where(.library, .shelf, .marks, .ask, .elsewhere, .downloads, .search-results) {
   font-family: var(--sans);
   font-size: 0.95rem;
   line-height: 1.5;
@@ -3219,4 +3219,203 @@ button.link {
   font-size: 0.92rem;
   max-height: 22rem;
   overflow: auto;
+}
+
+/* ------------------------------------------------------------ library covers */
+.library {
+  padding-inline: max(2rem, calc((100% - 60rem) / 2));
+}
+.library .panel-tools {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.library-filter {
+  width: 100%;
+  max-width: 14rem;
+  padding-block: 0.35rem;
+  font-size: 0.85rem;
+}
+.shelf-row {
+  margin-bottom: 2rem;
+}
+.shelf-row h3 {
+  margin: 0 0 0.9rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.25rem, 1fr));
+  gap: 1.6rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cover-button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+.cover {
+  --tone: #4a4a42;
+  --ink: #f3ecd9;
+  --gilt: #d8c48d;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  aspect-ratio: 2 / 3;
+  padding: 1rem 0.75rem 1rem 1rem;
+  overflow: hidden;
+  border-radius: 3px 6px 6px 3px;
+  background:
+    linear-gradient(90deg, rgb(0 0 0 / 0.28) 0 5px, rgb(255 255 255 / 0.1) 5px 7px, transparent 7px),
+    linear-gradient(160deg, rgb(255 255 255 / 0.08), transparent 45%, rgb(0 0 0 / 0.12)),
+    var(--tone);
+  color: var(--ink);
+  text-align: center;
+  box-shadow:
+    inset 0 0 0 7px var(--tone),
+    inset 0 0 0 8px color-mix(in srgb, var(--gilt) 45%, transparent),
+    var(--shadow-2);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.cover[data-tone="scripture"] {
+  --tone: #2f4a36;
+}
+.cover[data-tone="fathers"] {
+  --tone: #6b3a34;
+}
+.cover[data-tone="commentary"] {
+  --tone: #3d5168;
+}
+.cover[data-tone="theology"] {
+  --tone: #6b5426;
+}
+.cover[data-tone="upload"] {
+  --tone: #ece5d4;
+  --ink: #23251f;
+  --gilt: #8f8670;
+  outline: 1px solid var(--line-strong);
+  outline-offset: -1px;
+}
+.cover-kind {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  right: 0.75rem;
+  font-family: var(--sans);
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gilt);
+}
+.cover-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 1.12rem;
+  font-weight: 500;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.cover-rule {
+  width: 1.5rem;
+  height: 1px;
+  background: var(--gilt);
+}
+.cover-author {
+  font-family: var(--serif);
+  font-size: 0.78rem;
+  font-style: italic;
+  opacity: 0.85;
+}
+.cover-offline {
+  position: absolute;
+  right: 0.55rem;
+  bottom: 0.55rem;
+  display: grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  background: var(--gilt);
+  color: var(--tone);
+}
+.cover-button:hover .cover,
+.cover-button:focus-visible .cover {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 0 0 7px var(--tone),
+    inset 0 0 0 8px color-mix(in srgb, var(--gilt) 45%, transparent),
+    var(--shadow-3);
+}
+.cover-button:focus-visible {
+  outline: none;
+}
+.cover-button:focus-visible .cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.cover-button[aria-current="true"] .cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.cover-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.82rem;
+  line-height: 1.3;
+}
+.cover-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 500;
+}
+.cover-caption .muted {
+  font-size: 0.76rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cover {
+    transition: none;
+  }
+}
+@media (max-width: 600px) {
+  .library {
+    padding-inline: 1.25rem;
+  }
+  .covers {
+    grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+    gap: 1.25rem 0.9rem;
+  }
+  .cover {
+    padding: 0.8rem 0.5rem 0.8rem 0.75rem;
+  }
+  .cover-kind {
+    top: 0.75rem;
+    left: 0.75rem;
+    font-size: 0.55rem;
+  }
+  .cover-title {
+    font-size: 0.92rem;
+  }
 }

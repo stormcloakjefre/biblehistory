@@ -28,6 +28,7 @@ import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
+import { Library } from './Library.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
@@ -439,7 +440,7 @@ export function ReaderPane() {
 
   const groups = useMemo(() => {
     const g: [string, Edition[]][] = [
-      ['Your shelf', []],
+      ['My uploads', []],
       ['Scripture', []],
       ['Church Fathers', []],
       ['Commentaries', []],
@@ -676,7 +677,18 @@ export function ReaderPane() {
           />
         </div>
       )}
-      {panel === 'ask' ? null : panel === 'shelf' ? (
+      {panel === 'ask' ? null : panel === 'library' ? (
+        <Library
+          groups={groups}
+          editionId={editionId}
+          downloaded={new Set((downloaded ?? []).map((d) => d.id))}
+          onClose={closePanels}
+          onOpen={(id) => {
+            closePanels();
+            void openEdition(id);
+          }}
+        />
+      ) : panel === 'shelf' ? (
         <Shelf
           offline={offline}
           onChanged={reloadEditions}

@@ -1,0 +1,120 @@
+import { Check } from 'lucide-react';
+import { useState } from 'react';
+import type { Edition } from '../api.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
+
+/** A cover's colour and label, by what kind of work it is. */
+const SHELVES: Record<string, { tone: string; label: string }> = {
+  'My uploads': { tone: 'upload', label: 'Upload' },
+  Scripture: { tone: 'scripture', label: 'Scripture' },
+  'Church Fathers': { tone: 'fathers', label: 'Church Fathers' },
+  Commentaries: { tone: 'commentary', label: 'Commentary' },
+  'Theology and devotion': { tone: 'theology', label: 'Theology' },
+  Other: { tone: 'other', label: 'Library' },
+};
+
+/**
+ * The library as a shelf of covers, grouped by kind. The covers are drawn,
+ * not images: title, author and a colour for the kind of work.
+ */
+export function Library({
+  groups,
+  editionId,
+  downloaded,
+  onOpen,
+  onClose,
+}: {
+  groups: [string, Edition[]][];
+  editionId: string | undefined;
+  downloaded: Set<string>;
+  onOpen: (id: string) => void;
+  onClose: () => void;
+}) {
+  const [filter, setFilter] = useState('');
+  const needle = filter.trim().toLowerCase();
+  // Uploads last on the shelf; in the edition list they come first.
+  const ordered = [
+    ...groups.filter(([name]) => name !== 'My uploads'),
+    ...groups.filter(([name]) => name === 'My uploads'),
+  ];
+  const shown = ordered
+    .map(
+      ([name, list]) =>
+        [
+          name,
+          list.filter(
+            (e) =>
+              !needle ||
+              [e.title, e.abbreviation, e.author, e.work_title]
+                .filter(Boolean)
+                .some((t) => (t as string).toLowerCase().includes(needle)),
+          ),
+        ] as [string, Edition[]],
+    )
+    .filter(([, list]) => list.length > 0);
+  const count = groups.reduce((n, [, list]) => n + list.length, 0);
+
+  return (
+    <div className="reader-text library">
+      <PanelHeader title="Library" onClose={onClose}>
+        <input
+          type="search"
+          className="library-filter"
+          placeholder={`Filter ${count} ${count === 1 ? 'book' : 'books'}`}
+          aria-label="Filter the library"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      </PanelHeader>
+      {shown.length === 0 && <p className="muted">Nothing in the library matches “{filter}”.</p>}
+      {shown.map(([name, list]) => {
+        const shelf = SHELVES[name] ?? { tone: 'other', label: 'Library' };
+        return (
+          <section key={name} className="shelf-row" aria-label={name}>
+            <h3>{name}</h3>
+            <ul className="covers">
+              {list.map((e) => (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    className="cover-button"
+                    aria-current={e.id === editionId ? 'true' : undefined}
+                    onClick={() => onOpen(e.id)}
+                  >
+                    <span className="cover" data-tone={shelf.tone} aria-hidden="true">
+                      <span className="cover-kind">{e.abbreviation ?? shelf.label}</span>
+                      <span className="cover-title">{coverTitle(e)}</span>
+                      <span className="cover-rule" />
+                      {e.author && <span className="cover-author">{e.author}</span>}
+                      {downloaded.has(e.id) && (
+                        <span className="cover-offline" title="Downloaded for offline reading">
+                          <Check size={12} strokeWidth={3} />
+                        </span>
+                      )}
+                    </span>
+                    <span className="cover-caption">
+                      <span className="cover-name">{e.title}</span>
+                      <span className="muted">
+                        {e.id === editionId
+                          ? 'Reading now'
+                          : [e.author, e.language !== 'en' ? e.language.toUpperCase() : null]
+                              .filter(Boolean)
+                              .join(' · ') || shelf.label}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Bibles share a work title ("The Holy Bible"): their covers name the translation. */
+function coverTitle(e: Edition) {
+  if (e.work_kind === 'scripture' && !e.uploaded) return e.title.replace(/\s*\([^)]*\)\s*$/, '');
+  return e.work_title || e.title;
+}
