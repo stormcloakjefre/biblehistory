@@ -8,11 +8,14 @@ import { downloadMarkdown } from '../export/ExportDialog.tsx';
 import { DOCUMENT_KINDS, type DocumentKind, STATUSES, type Status } from '../local/store.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 import { setActiveEditor } from './activeEditor.ts';
+import { Backlinks } from './Backlinks.tsx';
 import { BlockIds } from './blockIds.ts';
 import { CiteSource } from './CiteSource.tsx';
 import { CitationNode } from './citationNode.ts';
 import { KIND_LABELS } from './DocumentList.tsx';
+import { DocLinkNode, FlashBlock, openDocument, revealBlock } from './docLinks.ts';
 import { Footnotes } from './Footnotes.tsx';
+import { LinkDocument } from './LinkDocument.tsx';
 import { Present } from './Present.tsx';
 import { Versions } from './Versions.tsx';
 
@@ -35,7 +38,16 @@ export const STATUS_LABELS: Record<Status, string> = {
   archived: 'Archived',
 };
 
-export function DocumentEditor({ id, onClose }: { id: string; onClose: () => void }) {
+export function DocumentEditor({
+  id,
+  block,
+  onClose,
+}: {
+  id: string;
+  /** A block to scroll to once the body is shown (opened from a link). */
+  block?: string;
+  onClose: () => void;
+}) {
   const { store } = useSession();
   const meta = useStoreQuery(() => store.getDocument(id), [id]);
   const [body, setBody] = useState<Y.Doc | null>(null);
@@ -189,7 +201,13 @@ export function DocumentEditor({ id, onClose }: { id: string; onClose: () => voi
         </button>
       </div>
       <TitleField id={id} title={meta.title} />
-      <Body doc={body} docId={id} versions={versions} onCloseVersions={() => setVersions(false)} />
+      <Body
+        doc={body}
+        docId={id}
+        block={block}
+        versions={versions}
+        onCloseVersions={() => setVersions(false)}
+      />
       {presenting && (
         <Present doc={body} docId={id} title={meta.title} onExit={() => setPresenting(false)} />
       )}
@@ -242,11 +260,13 @@ function TitleField({ id, title }: { id: string; title: string }) {
 function Body({
   doc,
   docId,
+  block,
   versions,
   onCloseVersions,
 }: {
   doc: Y.Doc;
   docId: string;
+  block?: string;
   versions: boolean;
   onCloseVersions: () => void;
 }) {
@@ -259,6 +279,8 @@ function Body({
         Placeholder.configure({ placeholder: 'Start writing…' }),
         BlockIds,
         CitationNode,
+        DocLinkNode,
+        FlashBlock,
       ],
       editorProps: { attributes: { class: 'prose', 'aria-label': 'Body' } },
     },
@@ -270,10 +292,25 @@ function Body({
     setActiveEditor(editor);
     return () => setActiveEditor(null);
   }, [editor]);
+  // Opened from a link to one of its headings: go there once the text is shown.
+  useEffect(() => {
+    if (!editor || !block) return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      if (revealBlock(editor.view, block) || ++tries > 20) clearInterval(timer);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [editor, block]);
   const [focus, setFocus] = useState<number | null>(null);
   if (!editor) return null;
-  /** Tapping a footnote number shows its note. */
+  /** Tapping a footnote number shows its note; tapping a link opens its document. */
   const onClick = (e: React.MouseEvent) => {
+    const link = (e.target as HTMLElement).closest<HTMLElement>('a.doclink');
+    if (link?.dataset.doc) {
+      e.preventDefault();
+      openDocument({ documentId: link.dataset.doc, blockId: link.dataset.block ?? '' });
+      return;
+    }
     const sup = (e.target as HTMLElement).closest('sup.cite');
     if (!sup) return;
     const all = [...editor.view.dom.querySelectorAll('sup.cite')];
@@ -285,7 +322,7 @@ function Body({
   };
   return (
     <>
-      <Toolbar editor={editor} />
+      <Toolbar editor={editor} docId={docId} />
       {versions && <Versions docId={docId} editor={editor} onClose={onCloseVersions} />}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: footnote numbers are reachable from the notes list too */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: as above */}
@@ -293,12 +330,13 @@ function Body({
         <EditorContent editor={editor} />
       </div>
       <Footnotes editor={editor} focus={focus} />
+      <Backlinks docId={docId} />
     </>
   );
 }
 
 /** Formatting, with large enough targets for a finger on the iPad. */
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, docId }: { editor: Editor; docId: string }) {
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -322,6 +360,7 @@ function Toolbar({ editor }: { editor: Editor }) {
     ['“', 'Quotation', state.quote, () => chain().toggleBlockquote().run()],
   ];
   const [citing, setCiting] = useState(false);
+  const [linking, setLinking] = useState(false);
   return (
     <div className="toolbar" role="toolbar" aria-label="Formatting">
       {buttons.map(([text, label, active, run]) => (
@@ -347,7 +386,17 @@ function Toolbar({ editor }: { editor: Editor }) {
       >
         Cite source…
       </button>
+      <button
+        type="button"
+        className="tool tool-link"
+        title="Link to another of your documents"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setLinking(true)}
+      >
+        Link…
+      </button>
       {citing && <CiteSource editor={editor} onClose={() => setCiting(false)} />}
+      {linking && <LinkDocument editor={editor} fromId={docId} onClose={() => setLinking(false)} />}
     </div>
   );
 }

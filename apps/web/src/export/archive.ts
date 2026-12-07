@@ -15,11 +15,17 @@
  *   library.jsonld                  everything as linked data: documents and
  *                                   series (schema.org), highlights and
  *                                   bookmarks as W3C Web Annotations
+ *   prosemirror/<id>.json           each document exactly as the editor holds
+ *                                   it (2.4), for importing it again losslessly
+ *   manifest.json                   every file with its path; the editions
+ *                                   your writing and marks use, with content
+ *                                   hashes; each cited passage's hash (2.4)
  *
  * Downloaded files never contain whole texts from the library, only your own
  * writing and the passages you marked.
  */
 import {
+  blockText,
   formatCitation,
   type PMNode,
   proseMirrorToMarkdown,
@@ -27,7 +33,7 @@ import {
   sourceToCsl,
 } from '@rlw/core';
 import { strToU8, zipSync } from 'fflate';
-import type { Edition } from '../api.ts';
+import { type Edition, type EditionHash, fetchManifest } from '../api.ts';
 import type { DocumentSummary, Store } from '../local/store.ts';
 import type { Citation, Mark, Project, ProjectItem, Source } from '../local/study.ts';
 import { citationParts } from '../writing/citationParts.ts';
@@ -43,6 +49,10 @@ export interface ExportInput {
   /** Citations in the writing, and the writer's sources outside the library (2.1). */
   citations?: Citation[];
   sources?: Source[];
+  /** Content hashes of editions, from the server (absent when offline) (2.4). */
+  editionHashes?: EditionHash[];
+  /** sha256 (hex) of each cited library passage's words, by citation id. */
+  passageHashes?: Map<string, string>;
   exportedAt: Date;
   account: string;
 }
@@ -74,6 +84,23 @@ export function safeName(s: string, fallback = 'Untitled'): string {
 }
 
 const yaml = (v: string) => JSON.stringify(v);
+
+/** The path of `to` relative to the folder of `from` (both archive paths). */
+export function relativePath(from: string, to: string): string {
+  const a = from.split('/').slice(0, -1);
+  const b = to.split('/');
+  let i = 0;
+  while (i < a.length && i < b.length - 1 && a[i] === b[i]) i++;
+  return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/');
+}
+
+/** The id most Markdown tools give a heading (GitHub, Obsidian, Pandoc's gfm). */
+export const headingSlug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-');
 
 function frontMatter(fields: Record<string, string | null | undefined>): string {
   const lines = Object.entries(fields)
@@ -173,17 +200,40 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
   const footnote = footnoteText(input.citations ?? [], input.sources ?? [], input.editions);
 
   // ------------------------------------------------------------- writing
+  // Every path first, so links between documents can point at each other's files.
   const docPaths = new Map<string, string>();
+  for (const d of input.documents) {
+    const place = docPlace.get(d.id);
+    const title = d.title || 'Untitled';
+    docPaths.set(
+      d.id,
+      unique(
+        place ? `${place.dir}/${place.n} ${safeName(title)}.md` : `writing/${safeName(title)}.md`,
+      ),
+    );
+  }
+  const docById = new Map(input.documents.map((d) => [d.id, d]));
   for (const d of input.documents) {
     const place = docPlace.get(d.id);
     const project = place?.project;
     const title = d.title || 'Untitled';
     const n = place ? Number(place.n) : undefined;
-    const path = unique(
-      place ? `${place.dir}/${place.n} ${safeName(title)}.md` : `writing/${safeName(title)}.md`,
+    const path = docPaths.get(d.id) as string;
+    const body = proseMirrorToMarkdown(d.body, {
+      footnote,
+      docTitle: (id) => (docById.has(id) ? titleOf.get(id) || 'Untitled' : null),
+      docHref: (id, block) => {
+        const to = docPaths.get(id);
+        const target = docById.get(id);
+        if (!to || !target) return null;
+        const heading = block ? blockText(target.body, block) : '';
+        return `${relativePath(path, to)}${heading ? `#${headingSlug(heading)}` : ''}`;
+      },
+    });
+    files.set(
+      `prosemirror/${d.id}.json`,
+      `${JSON.stringify({ id: d.id, title, body: d.body }, null, 2)}\n`,
     );
-    docPaths.set(d.id, path);
-    const body = proseMirrorToMarkdown(d.body, { footnote });
     files.set(
       path,
       frontMatter({
@@ -391,6 +441,63 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
     )}\n`,
   );
 
+  // ------------------------------------------------------------ manifest
+  const hashes = new Map((input.editionHashes ?? []).map((h) => [h.id, h]));
+  const usedBy = new Map<string, string[]>();
+  for (const d of input.documents)
+    for (const id of citationIdsIn(d.body))
+      usedBy.set(id, [...new Set([...(usedBy.get(id) ?? []), d.id])]);
+  files.set(
+    'manifest.json',
+    `${JSON.stringify(
+      {
+        format: 'rlw-export',
+        version: 2,
+        exported_at: input.exportedAt.toISOString(),
+        hash_method:
+          'edition content_hash: sha256 over the sha256 of each passage text (UTF-8), in reading order; passage sha256: of the cited words (UTF-8)',
+        documents: input.documents.map((d) => ({
+          id: d.id,
+          title: d.title || 'Untitled',
+          markdown: docPaths.get(d.id),
+          prosemirror: `prosemirror/${d.id}.json`,
+          updated: d.updated_at,
+        })),
+        editions: cited.map((id) => {
+          const e = editionById.get(id);
+          const h = hashes.get(id);
+          return {
+            id,
+            title: e?.title ?? null,
+            abbreviation: e?.abbreviation ?? null,
+            license_status: e?.license_status ?? null,
+            content_hash: h?.content_hash ?? null,
+            passages: h?.passages ?? null,
+            package_version: h?.package_version ?? null,
+          };
+        }),
+        citations: (input.citations ?? [])
+          .filter((c) => usedBy.has(c.id))
+          .map((c) => ({
+            id: c.id,
+            kind: c.kind,
+            documents: usedBy.get(c.id),
+            ...(c.source_id
+              ? { source: c.source_id, locator: c.locator }
+              : {
+                  edition: c.edition_id,
+                  label: c.label,
+                  passage_hash: input.passageHashes?.get(c.id) ?? null,
+                }),
+            verification: c.verification,
+            verified_at: c.verified_at,
+          })),
+      },
+      null,
+      2,
+    )}\n`,
+  );
+
   // -------------------------------------------------------------- README
   const date = input.exportedAt.toISOString().slice(0, 10);
   files.set(
@@ -401,10 +508,29 @@ export function buildArchiveFiles(input: ExportInput): Map<string, string> {
       `- \`highlights-and-bookmarks.md\`: ${input.marks.length} highlights and bookmarks, by source, with the passages you marked.\n` +
       `- \`SOURCES.md\`: sources and licences, with the credit each source asks for when you quote it.\n` +
       `- \`sources.csl.json\`: the sources for a reference manager (Zotero, Mendeley, …).\n` +
-      `- \`library.jsonld\`: everything as linked data (schema.org; highlights as W3C Web Annotations).\n\n` +
+      `- \`library.jsonld\`: everything as linked data (schema.org; highlights as W3C Web Annotations).\n` +
+      `- \`prosemirror/\`: each document exactly as the editor holds it (JSON), so nothing is lost in conversion.\n` +
+      `- \`manifest.json\`: every document's files, and a content hash of each library edition and cited passage, so you can check later that a quotation still matches its source.${input.editionHashes ? '' : ' (Exported offline: edition hashes were not available.)'}\n\n` +
       'Markdown opens in any text editor, and in apps such as Obsidian, Typora or Word (via Pandoc).\n',
   );
   return files;
+}
+
+/** The citation ids a document body holds. */
+function citationIdsIn(n: PMNode): string[] {
+  const out: string[] = [];
+  const walk = (x: PMNode) => {
+    if (x.type === 'citation' && typeof x.attrs?.citationId === 'string')
+      out.push(x.attrs.citationId);
+    for (const c of x.content ?? []) walk(c);
+  };
+  walk(n);
+  return out;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** Gather everything from this device's database. */
@@ -421,6 +547,26 @@ export async function gatherExport(
   const documents = [];
   for (const d of docs) documents.push({ ...d, body: await store.bodyJson(d.id) });
   const marks = await store.study.marks();
+  const citations = await store.study.citations();
+  // The words each library citation points at, as anchored, hashed here.
+  const passageHashes = new Map<string, string>();
+  for (const r of await store.db.query<{ id: string; exact: string }>(
+    'select c.id, a.exact from citation c join anchor a on a.id = c.anchor_id',
+  ))
+    passageHashes.set(r.id, await sha256Hex(r.exact));
+  // Edition hashes come from the server; an export made offline goes without.
+  const used = [
+    ...new Set([
+      ...marks.map((m) => m.edition_id),
+      ...citations.flatMap((c) => (c.edition_id ? [c.edition_id] : [])),
+    ]),
+  ];
+  let editionHashes: EditionHash[] | undefined;
+  try {
+    editionHashes = used.length ? await fetchManifest(used.slice(0, 100)) : [];
+  } catch {
+    editionHashes = undefined;
+  }
   const anchors = new Map(
     (
       await store.db.query<{ id: string; prefix: string | null; suffix: string | null }>(
@@ -438,8 +584,10 @@ export async function gatherExport(
       suffix: anchors.get(m.anchor_id)?.suffix ?? '',
     })),
     editions,
-    citations: await store.study.citations(),
+    citations,
     sources: await store.db.query<Source>('select * from source'),
+    editionHashes,
+    passageHashes,
     exportedAt: new Date(),
     account,
   };

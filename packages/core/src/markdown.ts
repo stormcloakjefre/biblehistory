@@ -3,7 +3,7 @@
  * Covers what the editor makes: headings, paragraphs, bullet and numbered
  * lists, quotations, code, rules and line breaks, with bold, italic, strike,
  * code and links. Citations become Pandoc footnotes ([^1]) when a formatter
- * is given (2.1). Anything else keeps its text.
+ * is given (2.1); links to other documents become Markdown links (2.4). Anything else keeps its text.
  */
 import type { PMNode } from './ydoc.ts';
 
@@ -18,6 +18,13 @@ const escapeLineStart = (s: string) =>
 export interface MarkdownOptions {
   /** The footnote text (Markdown) of a citation, by its id; null leaves it out. */
   footnote?: (citationId: string) => string | null;
+  /**
+   * Where a link to another document goes (a relative path, "#…"), by its id
+   * and block id; null writes the link's text alone (2.4).
+   */
+  docHref?: (documentId: string, blockId: string) => string | null;
+  /** The current title of a linked document (else the link's stored label). */
+  docTitle?: (documentId: string) => string | null;
 }
 
 /** State of one conversion (it runs synchronously, start to end). */
@@ -34,6 +41,21 @@ function inline(nodes: PMNode[] = []): string {
         notes.push(text);
         out += `[^${notes.length}]`;
       }
+      continue;
+    }
+    if (n.type === 'docLink') {
+      const id = typeof n.attrs?.documentId === 'string' ? n.attrs.documentId : '';
+      const block = typeof n.attrs?.blockId === 'string' ? n.attrs.blockId : '';
+      const label =
+        (id && opts.docTitle?.(id)) ||
+        (typeof n.attrs?.label === 'string' && n.attrs.label) ||
+        'Untitled';
+      const heading = typeof n.attrs?.heading === 'string' ? n.attrs.heading : '';
+      const text = heading ? `${label} › ${heading}` : label;
+      const href = id && opts.docHref ? opts.docHref(id, block) : null;
+      out += href
+        ? `[${escapeText(text)}](${href.replace(/[()\s]/g, encodeURIComponent)})`
+        : escapeText(text);
       continue;
     }
     if (n.type === 'hardBreak') {

@@ -876,6 +876,19 @@ export class StudyStore {
     });
   }
 
+  /** Citations of passages in one section of an edition, in reading order (2.4). */
+  citationsInSection(editionId: string, sectionId: string): Promise<Citation[]> {
+    return this.db.query<Citation>(
+      `select c.id, c.kind, c.quoted_text, c.lead_in, c.comment, c.locator, c.verification,
+              c.verified_at, c.deleted_at, c.anchor_id, c.source_id, a.label, a.edition_id, a.section_id,
+              a.start_passage_id, a.status as anchor_status
+         from citation c join anchor a on a.id = c.anchor_id
+        where a.edition_id = ? and a.section_id = ? and c.deleted_at is null
+        order by a.start_passage_id, a.start_offset`,
+      [editionId, sectionId],
+    );
+  }
+
   /** Citations by id (deleted ones too: a document may still hold them). */
   async citations(ids?: string[]): Promise<Citation[]> {
     const rows = await this.db.query<Citation>(

@@ -162,6 +162,14 @@ docs/
   TextQuoteSelectors). Library texts are never included, only marked passages.
   Each document can also be downloaded alone as `.md`. Pandoc footnotes,
   ProseMirror JSON and the content-hash manifest come with citations (Phase 2).
+  *Added in 2.4:* links between documents become relative Markdown links
+  (to the heading, where there is one); `prosemirror/<id>.json` keeps each
+  document exactly as the editor holds it; and `manifest.json` lists every
+  document's files, each edition used with its content hash (sha256 over the
+  sha256 of each passage's text, in reading order, from
+  `GET /api/library/manifest`; left empty when exporting offline), and each
+  cited passage's hash, so a quotation can be checked against its source
+  years later.
 * **Backups:** nightly `pg_dump` + file sync to cheap off-site object
   storage (Backblaze B2 or Cloudflare R2; cents per month at this size),
   30 daily + 12 monthly copies kept, and a documented, tested restore drill.
@@ -1112,6 +1120,23 @@ only describing it.
   section; removing a section moves what was in it up. **Download
   manuscript** compiles the project into one Markdown file with footnotes
   numbered through the whole, and the export writes sections as folders.
+
+* **Links and backlinks (2.4).** **Link…** in the editor inserts a link to
+  another of your documents, or to one of its headings (a `docLink` node with
+  the target's id and block id). A link always shows the target's current
+  title, is struck through if the target is deleted, and opens the document
+  at the heading, which flashes. Under each document, **Linked from** lists
+  the documents that link to it; under each section in the reader, **Cited in
+  your writing** lists its passages that your documents cite; the list of
+  sources outside the library shows where each is cited. All of these are
+  read from document bodies, never kept by hand: on the device, a local
+  index is rebuilt each time a body is saved or synced; on the server,
+  `writing.document_link` and `writing.document_citation` are rebuilt from
+  `document.content` on every body sync (migration 0012), and again when a
+  document or citation a body names arrives after the body. Links to
+  anything the user cannot see are never stored. Fixed on the way: a body
+  edit that only deleted text was not saved on the server (it compared state
+  vectors, which deletions leave unchanged).
 
 | Milestone | Contents | Depends on |
 |---|---|---|

@@ -323,4 +323,87 @@ describe.skipIf(!integrationEnabled)('offline sync (integration)', () => {
     });
     expect(other.statusCode).toBe(404);
   });
+  it('keeps the link and citation indexes in step with the body, whatever arrives first', async () => {
+    const a = docRow({ title: 'Links from here' });
+    const b = docRow({ title: 'Linked to' });
+    const mine = docRow({ title: 'Not yours' });
+    expect(await push(owner, a)).toEqual([{ status: 'applied' }]);
+    expect(await push(member, mine)).toEqual([{ status: 'applied' }]);
+    const source = {
+      id: randomUUID(),
+      kind: 'book',
+      title: 'A book',
+      updated_at: new Date().toISOString(),
+    };
+    const cite = {
+      id: randomUUID(),
+      source_id: source.id,
+      kind: 'reference',
+      locator: 'p. 3',
+      verification: 'unverified',
+      updated_at: new Date().toISOString(),
+    };
+    // The body names a document and a citation the server has not seen yet,
+    // and another account's document.
+    const device = new Y.Doc();
+    const p = new Y.XmlElement('paragraph');
+    const link = (to: string, block = '') => {
+      const el = new Y.XmlElement('docLink');
+      el.setAttribute('documentId', to);
+      el.setAttribute('blockId', block);
+      el.setAttribute('label', 'x');
+      return el;
+    };
+    const c = new Y.XmlElement('citation');
+    c.setAttribute('citationId', cite.id);
+    const c2 = new Y.XmlElement('citation');
+    c2.setAttribute('citationId', cite.id);
+    p.insert(0, [link(b.id), link(b.id, 'h1'), link(b.id), link(mine.id), c, c2]);
+    device.getXmlFragment('default').insert(0, [p]);
+    expect((await bodySync(owner, a.id, device)).statusCode).toBe(200);
+    const index = async () => ({
+      links: (
+        await h.admin.query(
+          'select to_document_id as to, to_block_id as block from writing.document_link where from_document_id = $1 order by 2',
+          [a.id],
+        )
+      ).rows,
+      cites: (
+        await h.admin.query(
+          'select citation_id as id, occurrences as n from writing.document_citation where document_id = $1',
+          [a.id],
+        )
+      ).rows,
+    });
+    expect(await index()).toEqual({ links: [], cites: [] });
+
+    expect(await push(owner, b)).toEqual([{ status: 'applied' }]);
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/api/sync/push',
+      headers: { cookie: owner },
+      payload: {
+        mutations: [
+          { table: 'writing.source', op: 'upsert', row: source },
+          { table: 'writing.citation', op: 'upsert', row: cite },
+        ],
+      },
+    });
+    expect(res.json().results.map((r: { status: string }) => r.status)).toEqual([
+      'applied',
+      'applied',
+    ]);
+    expect(await index()).toEqual({
+      links: [
+        { to: b.id, block: '' },
+        { to: b.id, block: 'h1' },
+      ],
+      cites: [{ id: cite.id, n: 2 }],
+    });
+
+    // Removing the links from the body removes them from the index.
+    device.getXmlFragment('default').delete(0, 1);
+    expect((await bodySync(owner, a.id, device)).statusCode).toBe(200);
+    expect(await index()).toEqual({ links: [], cites: [] });
+  });
 });

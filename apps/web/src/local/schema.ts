@@ -231,5 +231,21 @@ export const LOCAL_SCHEMA: string[] = [
    create index project_item_project on project_item (project_id, parent_item_id, sort_key);
    create index project_item_document on project_item (document_id);
    delete from kv where key = 'pull_cursor';`,
+  // 8: what each document links to and cites, read from its body (2.4).
+  //    Filled on first use (Store.ensureRefs) and kept up to date on every save.
+  `create table doc_link (
+     from_id  text not null,
+     to_id    text not null,
+     to_block text not null default '',
+     primary key (from_id, to_id, to_block)
+   );
+   create index doc_link_to on doc_link (to_id);
+   create table doc_citation (
+     document_id text not null,
+     citation_id text not null,
+     n           integer not null,
+     primary key (document_id, citation_id)
+   );
+   create index doc_citation_citation on doc_citation (citation_id);`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;

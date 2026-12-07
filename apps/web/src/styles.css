@@ -1986,3 +1986,63 @@ button.outline-name:hover {
   gap: 0.3rem;
   font-size: 0.9rem;
 }
+
+/* Links between documents and backlinks (2.4). */
+.prose a.doclink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.prose a.doclink.gone {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.prose .flash {
+  animation: flash 1.6s ease-out;
+}
+
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+
+.backlinks,
+.cited-here {
+  border-top: 1px solid var(--line);
+  margin-top: 1.5rem;
+  padding-top: 0.75rem;
+  font-family: var(--sans);
+  font-size: 0.9rem;
+}
+
+.backlinks h3,
+.cited-here h3 {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 0.4rem;
+}
+
+.backlinks ul,
+.cited-here ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.cited-ref {
+  font-weight: 600;
+}

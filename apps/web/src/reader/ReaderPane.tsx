@@ -19,6 +19,7 @@ import {
 } from '../api.ts';
 import type { Mark, ReadingPosition } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
@@ -646,6 +647,9 @@ export function ReaderPane() {
               sectionId={sectionId ?? null}
               sectionName={names.get(current?.id ?? '') ?? current?.label ?? current?.title ?? ''}
             />
+          )}
+          {content && editionId && sectionId && (
+            <CitedHere editionId={editionId} sectionId={sectionId} />
           )}
           {edition && <Credit edition={edition} />}
         </div>

@@ -1,4 +1,4 @@
-import { proseMirrorText, ydocToProseMirror } from '@rlw/core';
+import { documentRefs, type PMNode, proseMirrorText, ydocToProseMirror } from '@rlw/core';
 import * as Y from 'yjs';
 import type { LocalDb } from './db.ts';
 import { OfflineLibrary } from './offline.ts';
@@ -280,7 +280,9 @@ export class Store {
   private async persistBody(id: string, doc: Y.Doc, localEdit: boolean) {
     const entry = this.live.get(id);
     if (entry && localEdit) entry.timer = undefined;
-    const text = proseMirrorText(ydocToProseMirror(doc));
+    const json = ydocToProseMirror(doc);
+    const text = proseMirrorText(json);
+    await this.indexRefs(id, json);
     await this.db.query(
       `update document set body = ?, body_text = ?,
               body_dirty = body_dirty + ?, updated_at = case when ? then ? else updated_at end
@@ -412,7 +414,9 @@ export class Store {
     version: number,
   ) {
     Y.applyUpdate(doc, serverUpdate, REMOTE);
-    const text = proseMirrorText(ydocToProseMirror(doc));
+    const json = ydocToProseMirror(doc);
+    const text = proseMirrorText(json);
+    await this.indexRefs(id, json);
     await this.db.query(
       `update document set body = ?, body_text = ?, body_stale = 0, server_version = max(server_version, ?),
               body_dirty = case when body_dirty = ? then 0 else body_dirty end
@@ -421,6 +425,82 @@ export class Store {
     );
     if (!this.live.has(id)) doc.destroy();
     this.emit();
+  }
+
+  // ------------------------------------------------ links and backlinks (2.4)
+  /** Record what a body links to and cites (doc_link, doc_citation). */
+  private async indexRefs(id: string, json: PMNode) {
+    const { links, citations } = documentRefs(json);
+    await this.db.query('delete from doc_link where from_id = ?', [id]);
+    await this.db.query('delete from doc_citation where document_id = ?', [id]);
+    for (const l of links)
+      await this.db.query(
+        'insert or ignore into doc_link (from_id, to_id, to_block) values (?, ?, ?)',
+        [id, l.documentId, l.blockId],
+      );
+    for (const [c, n] of citations)
+      await this.db.query(
+        'insert or ignore into doc_citation (document_id, citation_id, n) values (?, ?, ?)',
+        [id, c, n],
+      );
+  }
+
+  private refsReady?: Promise<void>;
+  /** Index every stored body once (documents saved before the index existed). */
+  ensureRefs(): Promise<void> {
+    this.refsReady ??= (async () => {
+      if ((await this.getKv('refs_indexed')) === '1') return;
+      const ids = await this.db.query<{ id: string }>('select id from document');
+      for (const { id } of ids) await this.indexRefs(id, await this.bodyJson(id));
+      await this.setKv('refs_indexed', '1');
+    })();
+    return this.refsReady;
+  }
+
+  /** Documents that link to this one ("linked from…"), with the block each points at. */
+  async backlinks(id: string): Promise<{ id: string; title: string; to_block: string }[]> {
+    await this.ensureRefs();
+    return this.db.query(
+      `select d.id, d.title, l.to_block from doc_link l join document d on d.id = l.from_id
+        where l.to_id = ? and d.deleted_at is null and d.id <> ?
+        order by lower(d.title), l.to_block`,
+      [id, id],
+    );
+  }
+
+  /** Documents that use these citations ("cited in…"): citation id → documents. */
+  async citedIn(citationIds: string[]): Promise<Map<string, { id: string; title: string }[]>> {
+    await this.ensureRefs();
+    const out = new Map<string, { id: string; title: string }[]>();
+    if (!citationIds.length) return out;
+    const rows = await this.db.query<{ citation_id: string; id: string; title: string }>(
+      `select x.citation_id, d.id, d.title from doc_citation x join document d on d.id = x.document_id
+        where x.citation_id in (${citationIds.map(() => '?').join(',')}) and d.deleted_at is null
+        order by lower(d.title)`,
+      citationIds,
+    );
+    for (const r of rows) {
+      const list = out.get(r.citation_id) ?? [];
+      list.push({ id: r.id, title: r.title });
+      out.set(r.citation_id, list);
+    }
+    return out;
+  }
+
+  /** For each source outside the library, the documents that cite it ("cited in…"). */
+  async sourceUse(): Promise<Map<string, string[]>> {
+    await this.ensureRefs();
+    const rows = await this.db.query<{ source_id: string; title: string }>(
+      `select distinct c.source_id, d.title
+         from citation c join doc_citation x on x.citation_id = c.id
+         join document d on d.id = x.document_id
+        where c.source_id is not null and c.deleted_at is null and d.deleted_at is null
+        order by lower(d.title)`,
+    );
+    const out = new Map<string, string[]>();
+    for (const r of rows)
+      out.set(r.source_id, [...(out.get(r.source_id) ?? []), r.title || 'Untitled']);
+    return out;
   }
 
   async getKv(key: string): Promise<string | undefined> {

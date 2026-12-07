@@ -61,6 +61,8 @@ export function proseMirrorText(node: PMNode): string {
   const walk = (n: PMNode) => {
     if (n.type === 'text') current += n.text ?? '';
     else if (n.type === 'hardBreak') current += '\n';
+    // A link to another document reads as the title it was made with.
+    else if (n.type === 'docLink' && typeof n.attrs?.label === 'string') current += n.attrs.label;
     for (const c of n.content ?? []) walk(c);
     if (BLOCK_SEPARATED.has(n.type) && current !== '') {
       lines.push(current);

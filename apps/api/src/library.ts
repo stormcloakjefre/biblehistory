@@ -10,6 +10,7 @@
  *   GET /api/library/elsewhere                            sources the library links to but does not hold
  *   GET /api/library/editions/:id/package                 the whole edition, for reading offline
  *   GET /api/library/package-versions?ids=a,b             current package version of downloaded editions
+ *   GET /api/library/manifest?ids=a,b                     content hashes of editions, for an export's manifest
  */
 import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
 import { type Db, sql, withUser } from '@rlw/db';
@@ -259,6 +260,27 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
       // An edition missing here was removed, or is no longer visible to this account.
       return { versions: Object.fromEntries(rows.map((r) => [r.edition_id, r.v])) };
     });
+  });
+
+  // The content hash of an edition's text (2.4): sha256 over the sha256 of each
+  // passage's text (library.passage.text_hash), in reading order. Anyone with
+  // the same text can compute it again; any correction to any passage changes it.
+  app.get('/api/library/manifest', { preHandler: requireUser }, async (req) => {
+    const { ids } = z.object({ ids: z.string().max(4000) }).parse(req.query);
+    const valid = z.array(z.uuid()).max(100).parse(ids.split(',').filter(Boolean));
+    return withUser(db, uid(req), async (tx) => ({
+      editions: (
+        await sql<{ id: string; content_hash: string; passages: number; package_version: string }>`
+          select e.id,
+                 encode(sha256(coalesce(string_agg(p.text_hash, ''::bytea order by p.seq), ''::bytea)),
+                        'hex') as content_hash,
+                 count(p.id)::int as passages,
+                 ${packageVersion} as package_version
+            from library.edition e left join library.passage p on p.edition_id = e.id
+           where e.id = any(${valid}::uuid[]) and e.status = 'ready'
+           group by e.id`.execute(tx)
+      ).rows,
+    }));
   });
 
   app.get('/api/library/elsewhere', { preHandler: requireUser }, async (req) =>
