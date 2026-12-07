@@ -20,6 +20,7 @@ import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as Y from 'yjs';
 import { z } from 'zod';
+import { autosnapshot } from './revisions.ts';
 import { applyStudyMutation, StudyMutation, type StudyResult } from './study-sync.ts';
 
 type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
@@ -265,6 +266,9 @@ async function syncDocumentBody(
                   values (${id}, ${row.version}, ${JSON.stringify(row.content)}::jsonb,
                           ${row.content_text}, 'before_merge', ${row.ydoc})
                   on conflict (document_id, version) do nothing`.execute(tx);
+      } else {
+        // Every so often, keep the text as it was before this change (revisions.ts).
+        await autosnapshot(tx, id);
       }
       const content = ydocToProseMirror(doc);
       const updated = await sql<{ version: number }>`

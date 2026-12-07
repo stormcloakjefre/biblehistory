@@ -180,14 +180,14 @@ describe.skipIf(!integrationEnabled)('offline sync (integration)', () => {
 
     await bodySync(owner, row.id, laptop); // laptop had seen everything: no merge snapshot
     let revisions = await h.admin.query(
-      'select reason from writing.document_revision where document_id = $1',
+      "select reason from writing.document_revision where document_id = $1 and reason = 'before_merge'",
       [row.id],
     );
     expect(revisions.rows).toEqual([]);
 
     await bodySync(owner, row.id, ipad); // iPad had not seen the laptop's edit: snapshot, then merge
     revisions = await h.admin.query(
-      'select reason, content_text from writing.document_revision where document_id = $1',
+      "select reason, content_text from writing.document_revision where document_id = $1 and reason = 'before_merge'",
       [row.id],
     );
     expect(revisions.rows).toEqual([
@@ -270,5 +270,57 @@ describe.skipIf(!integrationEnabled)('offline sync (integration)', () => {
     await h.admin.query('delete from writing.document where id = $1', [row.id]);
     const next = await pull(owner, cursor);
     expect(next.changes).toContainEqual({ table: 'writing.document', id: row.id, row: null });
+  });
+
+  it('keeps versions of a body: automatic, saved by hand, and before a restore', async () => {
+    const row = docRow({ title: 'Versions' });
+    await push(owner, row);
+    const device = paragraphDoc('First draft.');
+    await bodySync(owner, row.id, device);
+    append(device, 'Second paragraph.');
+    await bodySync(owner, row.id, device);
+
+    const list = async (cookie = owner) => {
+      const res = await h.app.inject({
+        url: `/api/docs/${row.id}/revisions`,
+        headers: { cookie },
+      });
+      return {
+        status: res.statusCode,
+        body: res.json() as { revisions: Record<string, unknown>[] },
+      };
+    };
+    // The text before the second change was kept automatically.
+    const auto = (await list()).body.revisions;
+    expect(auto).toHaveLength(1);
+    expect(auto[0]).toMatchObject({ reason: 'autosnapshot', preview: 'First draft.' });
+
+    // A third change within ten minutes takes no new automatic version.
+    append(device, 'Third.');
+    await bodySync(owner, row.id, device);
+    expect((await list()).body.revisions).toHaveLength(1);
+
+    const save = await h.app.inject({
+      method: 'POST',
+      url: `/api/docs/${row.id}/revisions`,
+      headers: { cookie: owner },
+      payload: { reason: 'manual', label: 'Sent to elders' },
+    });
+    expect(save.statusCode).toBe(200);
+    const saved = (await list()).body.revisions[0] as { id: string };
+    expect(saved).toMatchObject({ reason: 'manual', label: 'Sent to elders' });
+    const one = await h.app.inject({
+      url: `/api/docs/${row.id}/revisions/${saved.id}`,
+      headers: { cookie: owner },
+    });
+    expect(one.json().content_text).toBe('First draft.\nSecond paragraph.\nThird.');
+
+    // Another account sees none of it.
+    expect((await list(member)).status).toBe(404);
+    const other = await h.app.inject({
+      url: `/api/docs/${row.id}/revisions/${saved.id}`,
+      headers: { cookie: member },
+    });
+    expect(other.statusCode).toBe(404);
   });
 });

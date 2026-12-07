@@ -970,6 +970,23 @@ only describing it.
   marks already do), and re-anchoring after a text correction (anchors
   affected are already flagged "needs review").
 
+* **1.5** is in place (the split pane, editor and autosave came with 1.0b):
+  * Notes take a kind (observation, question, argument, interpretation,
+    connection, quotation, idea).
+  * A formatting toolbar sized for a finger: bold, italic, two heading
+    levels, lists, quotation.
+  * Every paragraph, heading, quotation and list item carries a stable
+    block id (`data-block-id`, `writing/blockIds.ts`), synced with the body,
+    for links and citations to point at.
+  * **Versions** (`apps/api/src/revisions.ts`): the server keeps the text as
+    it was before a change at most every ten minutes, before a merge, before
+    a restore, and whenever "Save version" is used (with an optional name).
+    Restoring puts the old text into the editor as an ordinary edit, so it
+    syncs and merges like typing, and can itself be undone from the list.
+    Versions need a connection; writing does not.
+  * On a narrow screen (phone, portrait iPad) the workspace becomes two tabs,
+    Read and Write. Both stay loaded, so switching keeps your place.
+
 | Milestone | Contents | Depends on |
 |---|---|---|
 | 1.0 Scaffolding | Monorepo, CI (typecheck, lint, unit, `db/validation`), Docker Compose (Caddy + API + Postgres + worker), VPS provisioning, off-site backups, auth with owner account (invitations UI can wait; the schema is ready), RLS wiring, SQL migrations + generated Kysely types | — |

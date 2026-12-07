@@ -167,3 +167,31 @@ export const fetchElsewhere = () =>
   request<{ resources: ExternalResource[] }>('GET', '/api/library/elsewhere').then(
     (r) => r.resources,
   );
+
+// ------------------------------------------------------------ document versions
+export interface Revision {
+  id: string;
+  version: number;
+  reason:
+    | 'autosnapshot'
+    | 'manual'
+    | 'before_restore'
+    | 'before_merge'
+    | 'before_ai_accept'
+    | 'import';
+  label: string | null;
+  created_at: string;
+  words: number;
+  preview: string;
+}
+export const fetchRevisions = (docId: string) =>
+  request<{ revisions: Revision[] }>('GET', `/api/docs/${docId}/revisions`).then(
+    (r) => r.revisions,
+  );
+export const fetchRevision = (docId: string, revisionId: string) =>
+  request<{ content: Record<string, unknown>; content_text: string }>(
+    'GET',
+    `/api/docs/${docId}/revisions/${revisionId}`,
+  );
+export const saveRevision = (docId: string, reason: 'manual' | 'before_restore', label?: string) =>
+  request<{ ok: true }>('POST', `/api/docs/${docId}/revisions`, { reason, label });

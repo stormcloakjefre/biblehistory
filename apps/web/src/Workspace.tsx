@@ -23,8 +23,15 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
   const { user } = useSession();
   const wide = useWide();
   const [checking, setChecking] = useState(false);
+  const [tab, setTab] = useState<'read' | 'write'>(() =>
+    localStorage.getItem('rlw:tab') === 'write' ? 'write' : 'read',
+  );
+  const switchTab = (t: 'read' | 'write') => {
+    setTab(t);
+    localStorage.setItem('rlw:tab', t);
+  };
   const layout = useDefaultLayout({
-    id: wide ? 'workspace-wide' : 'workspace-narrow',
+    id: 'workspace-wide',
     storage: localStorage,
     onlySaveAfterUserInteractions: true,
   });
@@ -43,21 +50,41 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
           Sign out
         </button>
       </header>
-      <Group
-        key={wide ? 'wide' : 'narrow'}
-        className="panes"
-        orientation={wide ? 'horizontal' : 'vertical'}
-        defaultLayout={layout.defaultLayout}
-        onLayoutChanged={layout.onLayoutChanged}
-      >
-        <Panel id="reader" minSize="20" defaultSize="55">
-          <ReaderPane />
-        </Panel>
-        <Separator className="separator" />
-        <Panel id="writing" minSize="20" defaultSize="45">
-          <WritingPane />
-        </Panel>
-      </Group>
+      {wide ? (
+        <Group
+          className="panes"
+          orientation="horizontal"
+          defaultLayout={layout.defaultLayout}
+          onLayoutChanged={layout.onLayoutChanged}
+        >
+          <Panel id="reader" minSize="20" defaultSize="55">
+            <ReaderPane />
+          </Panel>
+          <Separator className="separator" />
+          <Panel id="writing" minSize="20" defaultSize="45">
+            <WritingPane />
+          </Panel>
+        </Group>
+      ) : (
+        // Phone or portrait iPad: one pane at a time. Both stay mounted, so
+        // switching keeps the reading place and the open document.
+        <div className="tabbed">
+          <div className="tab-pane" hidden={tab !== 'read'}>
+            <ReaderPane />
+          </div>
+          <div className="tab-pane" hidden={tab !== 'write'}>
+            <WritingPane />
+          </div>
+          <nav className="tabbar" aria-label="Panes">
+            <button type="button" aria-pressed={tab === 'read'} onClick={() => switchTab('read')}>
+              Read
+            </button>
+            <button type="button" aria-pressed={tab === 'write'} onClick={() => switchTab('write')}>
+              Write
+            </button>
+          </nav>
+        </div>
+      )}
       {checking && <DeviceCheck onClose={() => setChecking(false)} />}
     </div>
   );
