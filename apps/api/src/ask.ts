@@ -321,7 +321,7 @@ export function checkEvidence(
   const markers = new Map<string, number>();
   const unknown = new Set<string>();
   const handleRe = /\[\s*(P\d+(?:\s*,\s*P\d+)*)\s*\]/g;
-  const text = result.text
+  let text = result.text
     .replace(handleRe, (_, list: string) => {
       const out: string[] = [];
       for (const h of list.split(/\s*,\s*/)) {
@@ -337,11 +337,16 @@ export function checkEvidence(
     })
     .replace(/[ \t]+([.,;:])/g, '$1')
     .trim();
-  // Evidence listed but not used in the text still counts, after the rest.
+  // Evidence listed but not marked in the text still counts: its markers go
+  // at the end, so the reader can see what the answer rests on.
+  const late: string[] = [];
   for (const e of result.evidence) {
-    if (byHandle.has(e.handle) && !markers.has(e.handle)) markers.set(e.handle, markers.size + 1);
-    else if (!byHandle.has(e.handle)) unknown.add(e.handle);
+    if (byHandle.has(e.handle) && !markers.has(e.handle)) {
+      markers.set(e.handle, markers.size + 1);
+      late.push(`[${markers.size}]`);
+    } else if (!byHandle.has(e.handle)) unknown.add(e.handle);
   }
+  if (late.length) text = `${text} ${late.join('')}`;
   const evidence: Checked[] = [];
   for (const [handle, marker] of markers) {
     const source = byHandle.get(handle) as Retrieved;

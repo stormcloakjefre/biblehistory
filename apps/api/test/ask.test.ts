@@ -40,6 +40,15 @@ describe('checkEvidence', () => {
   });
   const sources = [src('P1', 'Alpha beta gamma.'), src('P2', 'Delta epsilon zeta.')];
 
+  it('marks evidence the text left unmarked at the end', () => {
+    const r = checkEvidence(
+      { text: 'Alpha comes first.', evidence: [{ handle: 'P1', quote: 'Alpha beta' }] },
+      sources,
+    );
+    expect(r.text).toBe('Alpha comes first. [1]');
+    expect(r.evidence[0]?.verified).toBe(true);
+  });
+
   it('numbers evidence in order of use and checks quotations', () => {
     const r = checkEvidence(
       {
