@@ -45,6 +45,7 @@ const bodyText = (page) => page.locator('.prose').innerText();
   );
   const laptop = await device(browser, { viewport: { width: 1440, height: 900 } }, 'laptop');
   const L = laptop.page;
+  await L.getByRole('button', { name: 'New', exact: true }).click();
   await L.click('text=New sermon');
   await L.fill('input.title', 'The Word Became Flesh');
   await L.click('.prose');

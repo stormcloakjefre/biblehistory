@@ -1,5 +1,7 @@
 import { anchorSegments, formatReference, parseReference } from '@rlw/core';
+import { CircleCheck, Download, Ellipsis, Info, ListCollapse, ScanText } from 'lucide-react';
 import {
+  type CSSProperties,
   type FormEvent,
   type MouseEvent,
   useCallback,
@@ -18,6 +20,7 @@ import {
   type Section,
 } from '../api.ts';
 import type { Mark, ReadingPosition } from '../local/study.ts';
+import { Menu, MenuItem } from '../Menu.tsx';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 import { Ask, runResearch } from './Ask.tsx';
@@ -30,7 +33,8 @@ import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
 import { PageView } from './PageView.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
-import { setPanel, togglePanel, useReaderPanel } from './panels.ts';
+import { setPanel, useReaderPanel } from './panels.ts';
+import { ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
@@ -220,6 +224,28 @@ export function ReaderPane() {
     () => readable.filter((s) => currentBook && s.parent_id === currentBook),
     [readable, currentBook],
   );
+
+  const textSize = useTextSize();
+  const titleOf = (s: Section) =>
+    s.kind === 'chapter' && currentBook
+      ? (names.get(s.id) ?? s.label ?? '')
+      : (s.title ?? names.get(s.id)?.split(' › ').at(-1) ?? s.label ?? '');
+  const offlineState = !editionId
+    ? ''
+    : downloading.has(editionId)
+      ? `Downloading ${Math.round((downloading.get(editionId) ?? 0) * 100)}%`
+      : downloaded?.some((d) => d.id === editionId && d.latest_version)
+        ? 'Update download'
+        : downloaded?.some((d) => d.id === editionId)
+          ? 'Downloaded'
+          : 'Download for offline';
+
+  /** The text itself is showing (not a panel, the pages, a check or search results). */
+  const showingText =
+    panel === null &&
+    !results &&
+    !(hasPages && sectionId && (checking || pagesOpen)) &&
+    Boolean(content);
 
   const shownSection = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: textReload loads the section again after a correction
@@ -433,7 +459,11 @@ export function ReaderPane() {
   }, [editions]);
 
   return (
-    <section className="pane reader" aria-label="Source reader">
+    <section
+      className="pane reader"
+      aria-label="Source reader"
+      style={{ '--reader-scale': textSize.scale } as CSSProperties}
+    >
       <div className="reader-bar">
         <select
           aria-label="Edition"
@@ -464,6 +494,92 @@ export function ReaderPane() {
             />
           </form>
         </search>
+        <span className="reader-tools">
+          <TextSizeMenu size={textSize} />
+          <Menu
+            label="More for this edition"
+            buttonClassName="quiet icon-button"
+            button={<Ellipsis size={20} aria-hidden="true" />}
+          >
+            {(close) => (
+              <>
+                {editionId && (
+                  <MenuItem
+                    icon={
+                      offlineState === 'Downloaded' ? (
+                        <CircleCheck size={16} />
+                      ) : (
+                        <Download size={16} />
+                      )
+                    }
+                    hint={
+                      offlineState === 'Downloaded'
+                        ? 'On this device: opens and searches offline'
+                        : offlineState === 'Update download'
+                          ? 'A newer version of this edition is available'
+                          : offlineState.startsWith('Downloading')
+                            ? 'In progress'
+                            : 'Read and search this edition without a connection'
+                    }
+                    onSelect={() => {
+                      close();
+                      setPanel('downloads');
+                    }}
+                  >
+                    {offlineState === 'Downloaded' ? 'Downloaded for offline' : offlineState}
+                  </MenuItem>
+                )}
+                {hasPages && edition?.uploaded && (
+                  <MenuItem
+                    icon={<ScanText size={16} />}
+                    hint="Compare the text with the original pages, and correct it"
+                    onSelect={() => {
+                      close();
+                      setChecking(checking ? null : { start: null });
+                    }}
+                  >
+                    {checking ? 'Stop checking the text' : 'Check text'}
+                  </MenuItem>
+                )}
+                {sectionId && current && (
+                  <MenuItem
+                    icon={<ListCollapse size={16} />}
+                    hint="A summary of this section from its own words (AI)"
+                    onSelect={() => {
+                      close();
+                      runResearch(
+                        { kind: 'summarize', section_id: sectionId },
+                        `Summarise ${[edition?.abbreviation, names.get(sectionId) ?? current.label ?? current.title].filter(Boolean).join(' ')}`,
+                      );
+                    }}
+                  >
+                    Summarise this section
+                  </MenuItem>
+                )}
+                {edition && (
+                  <MenuItem
+                    icon={<Info size={16} />}
+                    hint="Source, licence and attribution"
+                    onSelect={() => {
+                      close();
+                      setPanel(null);
+                      setResults(null);
+                      setPagesOpen(false);
+                      setChecking(null);
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector('.reader .reader-credit')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+                      );
+                    }}
+                  >
+                    About this edition
+                  </MenuItem>
+                )}
+              </>
+            )}
+          </Menu>
+        </span>
       </div>
       <div className="reader-bar reader-nav">
         <button
@@ -523,38 +639,6 @@ export function ReaderPane() {
         >
           ›
         </button>
-        {sectionId && current && (
-          <button
-            type="button"
-            className="quiet"
-            onClick={() =>
-              runResearch(
-                { kind: 'summarize', section_id: sectionId },
-                `Summarise ${[edition?.abbreviation, names.get(sectionId) ?? current.label ?? current.title].filter(Boolean).join(' ')}`,
-              )
-            }
-            title="A summary of this section, from its own words (AI)"
-          >
-            Summarise
-          </button>
-        )}
-        {editionId && (
-          <button
-            type="button"
-            className="quiet offline-state"
-            aria-pressed={panel === 'downloads'}
-            onClick={() => togglePanel('downloads')}
-            title="Download editions to read and search them without a connection"
-          >
-            {downloading.has(editionId)
-              ? `Downloading ${Math.round((downloading.get(editionId) ?? 0) * 100)}%`
-              : downloaded?.some((d) => d.id === editionId && d.latest_version)
-                ? 'Update download'
-                : downloaded?.some((d) => d.id === editionId)
-                  ? '✓ Downloaded'
-                  : 'Download for offline'}
-          </button>
-        )}
         {hasPages && (
           <button
             type="button"
@@ -567,17 +651,6 @@ export function ReaderPane() {
             title="The pages of the original file, with your highlights"
           >
             Pages
-          </button>
-        )}
-        {hasPages && edition?.uploaded && (
-          <button
-            type="button"
-            className="quiet"
-            aria-pressed={Boolean(checking)}
-            onClick={() => setChecking(checking ? null : { start: null })}
-            title="Check the text against the original pages, and correct it"
-          >
-            Check text
           </button>
         )}
       </div>
@@ -593,6 +666,7 @@ export function ReaderPane() {
         </p>
       )}
 
+      {showingText && <ReadingProgress root={textRoot} key={`${editionId}:${sectionId}`} />}
       {askUsed && (
         <div className="ask-wrap" hidden={panel !== 'ask'}>
           <Ask
@@ -685,6 +759,30 @@ export function ReaderPane() {
               passages are underlined; check quotations against the page
               {hasPages ? ' (Check text shows each passage beside its page)' : ''}.
             </p>
+          )}
+          {current && edition && (
+            <header className="reader-title">
+              <p className="reader-eyebrow">
+                {edition.abbreviation ?? edition.title}
+                {currentBook && books.length > 0 && (
+                  <>
+                    {' · '}
+                    {(() => {
+                      const b = books.find((x) => x.id === currentBook);
+                      return b?.title ?? b?.label;
+                    })()}
+                  </>
+                )}
+              </p>
+              <h1>{titleOf(current)}</h1>
+              <p className="reader-where">
+                {chapters.length > 0
+                  ? `Chapter ${chapters.indexOf(current) + 1} of ${chapters.length}`
+                  : readable.length > 1
+                    ? `Section ${at + 1} of ${readable.length}`
+                    : null}
+              </p>
+            </header>
           )}
           {content && edition && (
             <Passages
