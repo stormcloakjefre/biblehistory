@@ -104,5 +104,46 @@ export const LOCAL_SCHEMA: string[] = [
      updated_at   text not null
    );
    delete from kv where key = 'pull_cursor';`,
+  // 3: downloaded editions, for reading and searching offline (1.5b).
+  `create table offline_edition (
+     id              text primary key,
+     version         text not null,
+     latest_version  text,               -- the server's, when newer than ours
+     edition         text not null,      -- the edition record as JSON
+     bytes           integer not null,
+     downloaded_at   text not null
+   );
+   create table offline_section (
+     id          text primary key,
+     edition_id  text not null,
+     seq         integer not null,
+     kind        text not null,
+     canon_ref   text,
+     data        text not null
+   );
+   create index offline_section_edition on offline_section (edition_id, seq);
+   create table offline_passage (
+     id          text primary key,
+     edition_id  text not null,
+     section_id  text not null,
+     seq         integer not null,
+     passage_key text not null,
+     canon_lo    integer,
+     canon_hi    integer,
+     data        text not null
+   );
+   create index offline_passage_section on offline_passage (section_id, seq);
+   create index offline_passage_edition on offline_passage (edition_id, seq);
+   create table offline_page (
+     edition_id  text not null,
+     page_index  integer not null,
+     label       text,
+     primary key (edition_id, page_index)
+   );
+   -- Folded text (accents and case removed, local/offline.ts), so Greek and
+   -- Hebrew are found without their marks.
+   create virtual table offline_fts using fts5(
+     folded, passage_id unindexed, edition_id unindexed, tokenize = 'unicode61'
+   );`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;

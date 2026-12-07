@@ -140,6 +140,42 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     ]);
     expect(res.pages).toEqual({ 0: '12', 1: '13' });
   });
+
+  it('packages a whole edition for offline reading, with a version that tracks corrections', async () => {
+    const editions = (await get('/api/library/editions', owner)).json().editions;
+    const tf = editions.find((e: { abbreviation: string }) => e.abbreviation === 'TF');
+    const res = await get(`/api/library/editions/${tf.id}/package`, owner);
+    expect(res.statusCode).toBe(200);
+    const pkg = res.json();
+    expect(pkg.edition).toMatchObject({ id: tf.id, abbreviation: 'TF', private: true });
+    expect(pkg.sections.length).toBeGreaterThan(0);
+    expect(pkg.passages[0]).toMatchObject({
+      text: 'In the beginning was the Word.',
+      text_version: 1,
+      section_id: pkg.sections[0].id,
+    });
+    expect(pkg.pages).toEqual([
+      { page_index: 0, page_label: '12' },
+      { page_index: 1, page_label: '13' },
+    ]);
+
+    // Another account can neither download it nor learn its version.
+    expect((await get(`/api/library/editions/${tf.id}/package`, member)).statusCode).toBe(404);
+    expect(
+      (await get(`/api/library/package-versions?ids=${tf.id}`, member)).json().versions,
+    ).toEqual({});
+
+    // A correction changes the version, so a device knows to update its copy.
+    const versions = async () =>
+      (await get(`/api/library/package-versions?ids=${tf.id}`, owner)).json().versions[tf.id];
+    const before = await versions();
+    expect(before).toBe(pkg.version);
+    await h.admin.query(
+      'update library.passage set text_version = text_version + 1 where id = $1',
+      [pkg.passages[0].id],
+    );
+    expect(await versions()).not.toBe(before);
+  });
 });
 
 describe.skipIf(!integrationEnabled)('reference jump and search (integration)', () => {

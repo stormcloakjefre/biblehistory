@@ -3,23 +3,21 @@ import { type FormEvent, type MouseEvent, useEffect, useMemo, useRef, useState }
 import {
   ApiError,
   type Edition,
-  fetchEditions,
-  fetchPassages,
-  fetchSections,
-  locate,
+  fetchPackageVersions,
   NetworkError,
   type Passage,
   type SearchHit,
   type Section,
-  searchLibrary,
 } from '../api.ts';
 import type { Mark, ReadingPosition } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
+import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
+import { LibrarySource } from './source.ts';
 
 const PLACE = 'rlw.reader.place';
 
@@ -68,7 +66,7 @@ function sectionNames(sections: Section[]): Map<string, string> {
 
 const errorText = (err: unknown) =>
   err instanceof NetworkError
-    ? 'Offline: the library needs a connection until per-book downloads arrive.'
+    ? 'Offline, and this edition is not downloaded. Downloaded editions open without a connection (Offline button).'
     : 'This text could not be loaded.';
 
 export function ReaderPane() {
@@ -89,10 +87,34 @@ export function ReaderPane() {
   const [marksOpen, setMarksOpen] = useState(false);
   const [editing, setEditing] = useState<{ id: string; top: number } | null>(null);
   const { store } = useSession();
+  const source = useMemo(() => new LibrarySource(store.offline), [store]);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const downloaded = useStoreQuery(() => store.offline.downloads(), []);
+  const downloading = useDownloading();
 
   useEffect(() => {
-    fetchEditions().then(setEditions, (e) => setError(errorText(e)));
-  }, []);
+    source.editions().then(
+      (list) => {
+        setEditions(list);
+        setOffline(source.offline);
+      },
+      (e) => setError(errorText(e)),
+    );
+  }, [source]);
+
+  // Online: note which downloaded editions have changed on the server.
+  const downloadedIds = (downloaded ?? []).map((d) => d.id).join(',');
+  useEffect(() => {
+    if (offline || !downloadedIds) return;
+    fetchPackageVersions(downloadedIds.split(',')).then(
+      async (versions) => {
+        await store.offline.setLatest(versions);
+        store.emit();
+      },
+      () => {},
+    );
+  }, [offline, downloadedIds, store]);
 
   const edition = editions?.find((e) => e.id === place.edition) ?? editions?.[0];
   const editionId = edition?.id;
@@ -100,8 +122,8 @@ export function ReaderPane() {
   useEffect(() => {
     if (!editionId) return;
     setSections(undefined);
-    fetchSections(editionId).then(setSections, (e) => setError(errorText(e)));
-  }, [editionId]);
+    source.sections(editionId).then(setSections, (e) => setError(errorText(e)));
+  }, [editionId, source]);
 
   const readable = useMemo(() => sections?.filter((s) => s.has_text) ?? [], [sections]);
   const names = useMemo(() => sectionNames(sections ?? []), [sections]);
@@ -162,8 +184,8 @@ export function ReaderPane() {
     if (!editionId || !sectionId) return;
     setContent(undefined);
     setError(null);
-    fetchPassages(editionId, sectionId).then(setContent, (e) => setError(errorText(e)));
-  }, [editionId, sectionId]);
+    source.passages(editionId, sectionId).then(setContent, (e) => setError(errorText(e)));
+  }, [editionId, sectionId, source]);
 
   // After a jump or a search hit, bring the passage into view and mark it.
   // Without one, return to where reading stopped in this section (any device).
@@ -219,6 +241,7 @@ export function ReaderPane() {
   const go = (next: Place, passageKey: string | null = null) => {
     setElsewhere(false);
     setMarksOpen(false);
+    setDownloadsOpen(false);
     setEditing(null);
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
@@ -238,7 +261,7 @@ export function ReaderPane() {
     setNotice(null);
     if (parseReference(text)) {
       try {
-        const found = await locate(editionId, text);
+        const found = await source.locate(editionId, text);
         setResults(null);
         go({ section: { [editionId]: found.section_id } }, found.passage_key);
         if (found.mapped_to) {
@@ -258,8 +281,8 @@ export function ReaderPane() {
 
   const runSearch = (text: string, scope: 'edition' | 'library') => {
     setResults({ query: text, scope, hits: null, counts: {} });
-    searchLibrary(text, scope === 'edition' ? editionId : undefined).then(
-      (r) => setResults({ query: text, scope, hits: r.hits, counts: r.counts }),
+    source.search(text, scope === 'edition' ? editionId : undefined).then(
+      (r) => setResults({ query: text, scope, hits: r.hits, counts: r.counts, offline: r.offline }),
       (err) => {
         setResults(null);
         setNotice(errorText(err));
@@ -413,10 +436,30 @@ export function ReaderPane() {
         <button
           type="button"
           className="quiet"
+          aria-pressed={downloadsOpen}
+          onClick={() => {
+            setDownloadsOpen(!downloadsOpen);
+            setMarksOpen(false);
+            setElsewhere(false);
+          }}
+          title="Download editions to read and search them without a connection"
+        >
+          {editionId && downloading.has(editionId)
+            ? `${Math.round((downloading.get(editionId) ?? 0) * 100)}%`
+            : downloaded?.some((d) => d.id === editionId && d.latest_version)
+              ? 'Update'
+              : downloaded?.some((d) => d.id === editionId)
+                ? '✓ Offline'
+                : 'Offline'}
+        </button>
+        <button
+          type="button"
+          className="quiet"
           aria-pressed={marksOpen}
           onClick={() => {
             setMarksOpen(!marksOpen);
             setElsewhere(false);
+            setDownloadsOpen(false);
           }}
           title="Your highlights, bookmarks and where you stopped reading"
         >
@@ -429,6 +472,7 @@ export function ReaderPane() {
           onClick={() => {
             setElsewhere(!elsewhere);
             setMarksOpen(false);
+            setDownloadsOpen(false);
           }}
           title="Authors and works the library links to but does not hold"
         >
@@ -436,13 +480,26 @@ export function ReaderPane() {
         </button>
       </div>
 
+      {offline && (
+        <p className="reader-notice" role="status">
+          Offline: showing the editions downloaded to this device.
+        </p>
+      )}
       {notice && (
         <p className="reader-notice" role="status">
           {notice}
         </p>
       )}
 
-      {marksOpen ? (
+      {downloadsOpen ? (
+        <Downloads
+          editions={editions ?? []}
+          groups={groups}
+          editionId={editionId}
+          offline={offline}
+          onClose={() => setDownloadsOpen(false)}
+        />
+      ) : marksOpen ? (
         <Marks
           editions={editions ?? []}
           editionId={editionId}
@@ -511,6 +568,8 @@ interface SearchState {
   scope: 'edition' | 'library';
   hits: SearchHit[] | null;
   counts: Record<string, number>;
+  /** Searched on this device (no connection): downloaded editions only, whole-word prefixes. */
+  offline?: boolean;
 }
 
 /** «…» marks the matched words in a snippet (ts_headline). */
@@ -580,6 +639,7 @@ function SearchResults({
       ) : (
         <>
           <p className="muted search-count">
+            {state.offline && 'Offline, in downloaded editions: '}
             {total} passage{total === 1 ? '' : 's'}
             {total > state.hits.length ? `; the ${state.hits.length} best matches` : ''}
             {state.scope === 'library' && Object.keys(state.counts).length > 1 && (

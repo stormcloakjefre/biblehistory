@@ -195,3 +195,23 @@ export const fetchRevision = (docId: string, revisionId: string) =>
   );
 export const saveRevision = (docId: string, reason: 'manual' | 'before_restore', label?: string) =>
   request<{ ok: true }>('POST', `/api/docs/${docId}/revisions`, { reason, label });
+
+// ------------------------------------------------------------ offline downloads
+/** A whole edition for the device (local/offline.ts), and its size as downloaded. */
+export async function fetchPackage<T>(editionId: string): Promise<{ pkg: T; bytes: number }> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/library/editions/${editionId}/package`, { credentials: 'same-origin' });
+  } catch {
+    throw new NetworkError('network');
+  }
+  if (res.status >= 502 && res.status <= 504) throw new NetworkError('server unavailable');
+  if (!res.ok) throw new ApiError(res.status, 'error');
+  const text = await res.text();
+  return { pkg: JSON.parse(text) as T, bytes: new TextEncoder().encode(text).length };
+}
+export const fetchPackageVersions = (ids: string[]) =>
+  request<{ versions: Record<string, string> }>(
+    'GET',
+    `/api/library/package-versions?ids=${ids.join(',')}`,
+  ).then((r) => r.versions);

@@ -986,6 +986,22 @@ only describing it.
     Versions need a connection; writing does not.
   * On a narrow screen (phone, portrait iPad) the workspace becomes two tabs,
     Read and Write. Both stay loaded, so switching keeps your place.
+* **1.5b** is in place:
+  * `GET /api/library/editions/:id/package` returns a whole edition (sections,
+    passages with markup and canonical ranges, page labels) with a version
+    (`passage count . sum of text_version`); `GET /api/library/package-versions`
+    lets the device see which downloads are out of date.
+  * The device keeps downloads in its local database (`local/offline.ts`),
+    with an FTS5 index of folded text (accents, Hebrew points and case
+    removed by `foldForSearch` in `@rlw/core`). A downloaded edition is read
+    from the device even when online.
+  * Offline, the reader lists only downloaded editions, references resolve
+    locally with the same versification mapping, and search runs over the
+    downloads (every word, matched as a word start).
+  * The "Offline" view downloads, updates and removes editions, one at a time
+    or a whole group, shows the space used, asks the browser for persistent
+    storage, and on iPad/iPhone suggests adding the app to the Home Screen.
+    The Bible packages are about 10–15 MB each on the device.
 
 | Milestone | Contents | Depends on |
 |---|---|---|

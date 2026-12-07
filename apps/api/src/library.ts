@@ -8,6 +8,8 @@
  *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
  *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
  *   GET /api/library/elsewhere                            sources the library links to but does not hold
+ *   GET /api/library/editions/:id/package                 the whole edition, for reading offline
+ *   GET /api/library/package-versions?ids=a,b             current package version of downloaded editions
  */
 import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
 import { type Db, sql, withUser } from '@rlw/db';
@@ -190,6 +192,70 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
       }
       hits.sort((a, b) => (b.rank as number) - (a.rank as number));
       return { hits: hits.slice(0, q.limit), counts };
+    });
+  });
+
+  // A package version changes whenever any passage is added, removed or corrected
+  // (corrections bump passage.text_version), so a device knows its copy is out of date.
+  const packageVersion = sql`count(*)::text || '.' || coalesce(sum(p.text_version), 0)::text`;
+
+  app.get('/api/library/editions/:id/package', { preHandler: requireUser }, async (req, reply) => {
+    const id = z.uuid().parse((req.params as { id: string }).id);
+    return withUser(db, uid(req), async (tx) => {
+      const edition = (
+        await sql<Record<string, unknown>>`
+          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume,
+                 e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
+                 e.text_locked, e.source_url, e.owner_user_id is not null as private,
+                 w.title as work_title, w.kind as work_kind
+            from library.edition e join library.work w on w.id = e.work_id
+           where e.id = ${id} and e.status = 'ready'`.execute(tx)
+      ).rows[0];
+      if (!edition) return reply.code(404).send({ error: 'not_found' });
+      const sections = (
+        await sql<Record<string, unknown>>`
+          select s.id, s.parent_id, s.kind, s.label, s.title, s.canon_ref,
+                 exists (select 1 from library.passage p where p.section_id = s.id) as has_text
+            from library.section s where s.edition_id = ${id} order by s.seq`.execute(tx)
+      ).rows;
+      const passages = (
+        await sql<Record<string, unknown>>`
+          select p.id, p.section_id, p.seq, p.passage_key, p.kind, p.text, p.markup, p.text_version,
+                 p.page_start, p.page_end, p.page_breaks, p.canon_ref,
+                 lower(p.canon_range) as canon_lo, upper(p.canon_range) as canon_hi
+            from library.passage p where p.edition_id = ${id} order by p.seq`.execute(tx)
+      ).rows;
+      const pages = (
+        await sql<{ page_index: number; page_label: string | null }>`
+          select page_index, page_label from library.page
+           where edition_id = ${id} order by page_index`.execute(tx)
+      ).rows;
+      const version = (
+        await sql<{ v: string }>`
+          select ${packageVersion} as v from library.passage p where p.edition_id = ${id}`.execute(
+          tx,
+        )
+      ).rows[0]?.v;
+      // Large (a Bible is several MB of JSON): compressed by the proxy in front, and cached by the device.
+      reply.header('cache-control', 'private, no-store');
+      return { version, edition, sections, passages, pages };
+    });
+  });
+
+  app.get('/api/library/package-versions', { preHandler: requireUser }, async (req) => {
+    const { ids } = z.object({ ids: z.string().max(4000) }).parse(req.query);
+    const list = ids.split(',').filter(Boolean);
+    const valid = z.array(z.uuid()).max(100).parse(list);
+    return withUser(db, uid(req), async (tx) => {
+      const rows = (
+        await sql<{ edition_id: string; v: string }>`
+          select e.id as edition_id,
+                 (select ${packageVersion} from library.passage p where p.edition_id = e.id) as v
+            from library.edition e
+           where e.id = any(${valid}::uuid[]) and e.status = 'ready'`.execute(tx)
+      ).rows;
+      // An edition missing here was removed, or is no longer visible to this account.
+      return { versions: Object.fromEntries(rows.map((r) => [r.edition_id, r.v])) };
     });
   });
 
