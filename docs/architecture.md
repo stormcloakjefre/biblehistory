@@ -1333,6 +1333,19 @@ unverified quotation is marked "unsupported", each piece of evidence opens
 in the reader, and Insert puts the answer into the open document under an
 `aiText` mark (`data-provenance="ai"`), never the user's own text.
 
+*Built in 4.3 (usage and limits):* `apps/api/src/usage.ts` and the Ask
+panel's Usage view (`reader/AiUsage.tsx`). Everyone sees their own month
+by service (answers, times the service was busy, failures, tokens, cost),
+recent months, and a meter against their limit; the Ask panel warns from
+80% of the limit. The owner sees everyone's spending and sets each
+person's monthly limit and "ask before paid" (`PUT /api/ai/budgets/:id`,
+creating the budget row when needed). Usage rows carry tokens and cost
+only, so the owner's view (`owner_reads` policy on `ai.usage`, migration
+0017) shows no one's questions. With "ask before paid", when the free
+service cannot take a question the API answers 409 `confirm_paid` with the
+model and the most the answer could cost, and the panel asks before
+sending it again with `allow_paid`.
+
 ### MVP acceptance criteria → where they are met
 
 | # | Criterion | Milestone |

@@ -12,6 +12,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** The rest of the error's body (e.g. a cost estimate). */
+    readonly data: Record<string, unknown> = {},
   ) {
     super(code);
   }
@@ -32,7 +34,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (res.status >= 502 && res.status <= 504) throw new NetworkError('server unavailable');
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? 'error');
+  if (!res.ok)
+    throw new ApiError(
+      res.status,
+      (data as { error?: string }).error ?? 'error',
+      data as Record<string, unknown>,
+    );
   return data as T;
 }
 
@@ -454,11 +461,18 @@ export interface AskStatus {
   providers: { id: string; model: string; is_free: boolean; blocked: boolean }[];
   spent_usd: number;
   limit_usd: number;
+  ask_before_paid: boolean;
 }
 export const fetchAskStatus = () => request<AskStatus>('GET', '/api/ai/status');
-export const askQuestion = (question: string, conversationId?: string, edition?: string) =>
+export const askQuestion = (
+  question: string,
+  conversationId?: string,
+  edition?: string,
+  allowPaid = false,
+) =>
   request<{ conversation_id: string; message: AskMessage }>('POST', '/api/ai/ask', {
     question,
+    allow_paid: allowPaid,
     ...(conversationId ? { conversation_id: conversationId } : {}),
     ...(edition ? { edition } : {}),
   });
@@ -469,3 +483,45 @@ export const fetchConversations = () =>
   );
 export const fetchConversation = (id: string) =>
   request<{ messages: AskMessage[] }>('GET', `/api/ai/conversations/${id}`);
+
+// AI usage and limits (4.3).
+export interface ServiceUsage {
+  provider_id: string;
+  model: string;
+  is_free: boolean;
+  answers: number;
+  rate_limited: number;
+  errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+}
+export interface MyUsage {
+  spent_usd: number;
+  limit_usd: number;
+  ask_before_paid: boolean;
+  services: ServiceUsage[];
+  months: { month: string; answers: number; cost_usd: number }[];
+}
+export interface UserBudget {
+  id: string;
+  display_name: string;
+  email: string;
+  role: string;
+  disabled_at: string | null;
+  limit_usd: number;
+  ask_before_paid: boolean;
+  spent_usd: number;
+  answers: number;
+}
+export const fetchMyUsage = () => request<MyUsage>('GET', '/api/ai/usage');
+export const fetchBudgets = () =>
+  request<{ users: UserBudget[]; services: ServiceUsage[]; total_usd: number }>(
+    'GET',
+    '/api/ai/budgets',
+  );
+export const setBudget = (userId: string, monthlyLimitUsd: number, askBeforePaid: boolean) =>
+  request('PUT', `/api/ai/budgets/${userId}`, {
+    monthly_limit_usd: monthlyLimitUsd,
+    ask_before_paid: askBeforePaid,
+  });
