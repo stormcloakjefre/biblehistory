@@ -209,5 +209,27 @@ export const LOCAL_SCHEMA: string[] = [
   // 6: when a citation was checked against its source (2.2).
   `alter table citation add column verified_at text;
    delete from kv where key = 'pull_cursor';`,
+  // 7: project outlines (2.3): sections, nesting, research entries.
+  `create table project_item_new (
+     id             text primary key,
+     project_id     text not null,
+     parent_item_id text,
+     role           text not null default 'manuscript',
+     label          text,
+     document_id    text,
+     bookmark_id    text,
+     highlight_id   text,
+     edition_id     text,
+     sort_key       text not null,
+     updated_at     text not null,
+     deleted_at     text
+   );
+   insert into project_item_new (id, project_id, document_id, sort_key, updated_at, deleted_at)
+     select id, project_id, document_id, sort_key, updated_at, deleted_at from project_item;
+   drop table project_item;
+   alter table project_item_new rename to project_item;
+   create index project_item_project on project_item (project_id, parent_item_id, sort_key);
+   create index project_item_document on project_item (document_id);
+   delete from kv where key = 'pull_cursor';`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;
