@@ -1,10 +1,13 @@
 /**
  * Personal uploads: a private shelf with declared rights and a quota.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { sql, withUser } from '@rlw/db';
 import { makePdf } from '@rlw/importers/test-pdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ingesting } from '../src/uploads.ts';
+import { finishOcr, ingesting } from '../src/uploads.ts';
 import { type Harness, integrationEnabled, MEMBER, OWNER, startHarness } from './harness.ts';
 
 describe.skipIf(!integrationEnabled)('personal uploads (integration)', () => {
@@ -162,6 +165,147 @@ describe.skipIf(!integrationEnabled)('personal uploads (integration)', () => {
       headers: { cookie: owner },
     });
     expect(file.headers['content-type']).toContain('application/pdf');
+  });
+
+  it('queues a scan for text recognition, and reads what the worker found', async () => {
+    const blank = makePdf([{ lines: [] }, { lines: [] }]);
+    const res = await upload(owner, 'scan.pdf', Buffer.from(blank));
+    expect(res.statusCode).toBe(202);
+    const id = res.json().id as string;
+    const waiting = (await shelf(owner)).uploads.find((u) => u.id === id);
+    expect(waiting).toMatchObject({
+      status: 'ingesting',
+      format: 'pdf_scanned',
+      ocr: { status: 'queued' },
+    });
+    // Not "stalled": listing the shelf again does not try to read it in the API.
+    await shelf(owner);
+    expect(ingesting.has(id)).toBe(false);
+
+    // The worker claims it (as the app role, through the claim function)…
+    const claim = await sql<{ edition_id: string; owner_user_id: string; storage_key: string }>`
+      select * from library.claim_ocr_job('test-worker')`.execute(h.db);
+    expect(claim.rows[0]).toMatchObject({ edition_id: id, owner_user_id: h.ownerId });
+    expect((await sql`select * from library.claim_ocr_job('another')`.execute(h.db)).rows).toEqual(
+      [],
+    );
+    // …and leaves what it read, as the worker does (workers/ingest/ingest/worker.py).
+    const result = {
+      engine: 'tesseract 5.3.4',
+      language: 'eng',
+      pages: [
+        {
+          width: 420,
+          height: 595,
+          label: 'iv',
+          confidence: 0.95,
+          lines: [
+            { text: 'On Grace', x: 40, y: 80, right: 140, size: 20, conf: 0.97 },
+            {
+              text: 'Grace is the free and unmerited favour',
+              x: 40,
+              y: 120,
+              right: 330,
+              size: 12,
+              conf: 0.96,
+              stops: [
+                [0, 40],
+                [6, 85],
+              ],
+            },
+            { text: 'of Cod toward sinners.', x: 40, y: 136, right: 200, size: 12, conf: 0.5 },
+          ],
+        },
+        { width: 420, height: 595, confidence: null, lines: [] },
+      ],
+    };
+    const data = Buffer.from(JSON.stringify(result));
+    const hash = createHash('sha256').update(data).digest();
+    const key = `sha256/${hash.toString('hex').slice(0, 2)}/x/${hash.toString('hex')}`;
+    await mkdir(join(h.storageDir, key, '..'), { recursive: true });
+    await writeFile(join(h.storageDir, key), data);
+    await h.admin.query(
+      `insert into library.source_file (edition_id, role, sha256, storage_key, media_type, byte_size)
+       values ($1, 'ocr_output', $2, $3, 'application/json', $4)`,
+      [id, hash, key, data.length],
+    );
+    await h.admin.query(
+      "update library.ingestion_run set status = 'ocr_done' where edition_id = $1 and status = 'running'",
+      [id],
+    );
+
+    expect(await finishOcr(h.db, h.storageDir, console)).toBe(1);
+    const ready = (await shelf(owner)).uploads.find((u) => u.id === id);
+    expect(ready).toMatchObject({ status: 'ready', passages: 2 });
+    const { rows } = await h.admin.query(
+      `select text, kind, text_status, ocr_confidence, geometry from library.passage
+        where edition_id = $1 order by seq`,
+      [id],
+    );
+    expect(rows.map((r) => [r.kind, r.text, r.text_status])).toEqual([
+      ['heading', 'On Grace', 'ocr_unreviewed'],
+      [
+        'paragraph',
+        'Grace is the free and unmerited favour of Cod toward sinners.',
+        'ocr_unreviewed',
+      ],
+    ]);
+    // Weighted by length: the doubtful second line pulls the paragraph down.
+    expect(rows[1].ocr_confidence).toBeLessThan(0.9);
+    expect(rows[1].geometry[0].stops).toEqual([
+      [0, 40],
+      [6, 85],
+    ]);
+    const page = (
+      await h.admin.query(
+        'select page_label, text_origin, ocr_engine, ocr_mean_confidence from library.page where edition_id = $1 order by page_index',
+        [id],
+      )
+    ).rows;
+    expect(page[0]).toMatchObject({
+      page_label: 'iv',
+      text_origin: 'ocr',
+      ocr_engine: 'tesseract 5.3.4',
+    });
+    expect(page[0].ocr_mean_confidence).toBeCloseTo(0.95);
+    // The reader gets the status and confidence with the text.
+    const [section] = (
+      await h.app.inject({
+        url: `/api/library/editions/${id}/sections`,
+        headers: { cookie: owner },
+      })
+    ).json().sections as { id: string }[];
+    const passages = (
+      await h.app.inject({
+        url: `/api/library/editions/${id}/sections/${section?.id}/passages`,
+        headers: { cookie: owner },
+      })
+    ).json().passages;
+    expect(passages[1]).toMatchObject({ text_status: 'ocr_unreviewed' });
+    expect(passages[1].ocr_confidence).toBeLessThan(0.9);
+    // Nothing more to finish.
+    expect(await finishOcr(h.db, h.storageDir, console)).toBe(0);
+  });
+
+  it('records a scan the worker could not read', async () => {
+    const res = await upload(
+      owner,
+      'scan2.pdf',
+      Buffer.from(makePdf([{ lines: [] }, { lines: [{ text: 'x', y: 700 }] }])),
+    );
+    const id = res.json().id as string;
+    await sql`select * from library.claim_ocr_job('w')`.execute(h.db);
+    // As the worker does on failure, acting as the owner.
+    await withUser(h.db, h.ownerId, async (tx) => {
+      await sql`update library.ingestion_run set status = 'failed', log = 'This PDF needs a password to open, so it cannot be imported.' where edition_id = ${id}`.execute(
+        tx,
+      );
+      await sql`update library.edition set status = 'failed' where id = ${id}`.execute(tx);
+    });
+    expect((await shelf(owner)).uploads.find((u) => u.id === id)).toMatchObject({
+      status: 'failed',
+      error: expect.stringContaining('password'),
+    });
   });
 
   it('needs the rights stated, and refuses files it cannot read', async () => {

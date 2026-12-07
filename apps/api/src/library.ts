@@ -65,7 +65,8 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
         const passages = (
           await sql<Record<string, unknown>>`
             select p.id, p.passage_key, p.kind, p.text, p.markup, p.text_version,
-                   p.page_start, p.page_end, p.page_breaks, p.canon_ref, p.geometry
+                   p.page_start, p.page_end, p.page_breaks, p.canon_ref, p.geometry,
+                   p.text_status, p.ocr_confidence
               from library.passage p
              where p.edition_id = ${params.id} and p.section_id = ${params.sectionId}
              order by p.seq`.execute(tx)
@@ -232,6 +233,7 @@ export function registerLibrary(app: FastifyInstance, db: Db, requireUser: Guard
       const passages = (
         await sql<Record<string, unknown>>`
           select p.id, p.section_id, p.seq, p.passage_key, p.kind, p.text, p.markup, p.text_version,
+                 p.text_status, p.ocr_confidence,
                  p.page_start, p.page_end, p.page_breaks, p.canon_ref,
                  lower(p.canon_range) as canon_lo, upper(p.canon_range) as canon_hi
             from library.passage p where p.edition_id = ${id} order by p.seq`.execute(tx)

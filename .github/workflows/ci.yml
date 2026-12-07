@@ -28,7 +28,24 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm --filter @rlw/core test
       - run: pnpm --filter @rlw/web test
+      - run: pnpm --filter @rlw/importers test
       - run: pnpm build
+
+  worker:
+    name: Ingestion worker (text recognition)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract
+        run: sudo apt-get update -q && sudo apt-get install -yq tesseract-ocr tesseract-ocr-eng
+      - name: Install the worker
+        run: pip install ./workers/ingest[test]
+      - name: Tests
+        working-directory: workers/ingest
+        run: python -m pytest -q
 
   database:
     name: Data model, migrations, API integration

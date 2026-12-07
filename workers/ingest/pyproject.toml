@@ -1,0 +1,12 @@
+[project]
+name = "rlw-ingest"
+version = "0.1.0"
+description = "Ingestion worker: reads scanned books with text recognition (architecture §4.2, milestone 3.2)"
+requires-python = ">=3.11"
+dependencies = ["pymupdf>=1.24", "psycopg[binary]>=3.2"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

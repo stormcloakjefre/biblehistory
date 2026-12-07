@@ -23,7 +23,10 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import {
+  buildOcrEdition,
   type ImportedEdition,
+  NeedsOcr,
+  type OcrResult,
   parseUpload,
   sniffFormat,
   store,
@@ -94,6 +97,9 @@ const FORMAT_MEDIA: Record<UploadFormat, string> = {
 /** Background reads in progress in this process, by edition id. */
 export const ingesting = new Map<string, Promise<void>>();
 
+/** Below this, recognised text is marked as uncertain in the reader (3.2). */
+export const LOW_CONFIDENCE = 0.9;
+
 export function registerUploads(
   app: FastifyInstance,
   db: Db,
@@ -102,6 +108,22 @@ export function registerUploads(
 ) {
   const uid = (req: FastifyRequest) => req.userId as string;
   const editionId = (req: FastifyRequest) => z.uuid().parse((req.params as { id: string }).id);
+
+  // Scans the ingestion worker has read are turned into passages here.
+  if (storageDir) {
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      finishOcr(db, storageDir, app.log)
+        .catch((err) => app.log.error({ err }, 'finishing scans failed'))
+        .finally(() => {
+          busy = false;
+        });
+    }, 5000);
+    timer.unref();
+    app.addHook('onClose', async () => clearInterval(timer));
+  }
 
   app.addContentTypeParser(
     'application/octet-stream',
@@ -133,6 +155,16 @@ export function registerUploads(
         });
       } catch (err) {
         if (await isReady(db, userId, id)) return;
+        if (err instanceof NeedsOcr) {
+          // A scan: the ingestion worker reads it with text recognition (3.2).
+          await withUser(db, userId, async (tx) => {
+            await sql`update library.edition set format = 'pdf_scanned', updated_at = now()
+                       where id = ${id}`.execute(tx);
+            await sql`update library.ingestion_run set status = 'queued', started_at = now()
+                       where edition_id = ${id} and status = 'running'`.execute(tx);
+          });
+          return;
+        }
         const message = err instanceof UploadError ? err.message : 'The file could not be read.';
         if (!(err instanceof UploadError)) app.log.error({ err, edition: id }, 'upload failed');
         await withUser(db, userId, async (tx) => {
@@ -167,7 +199,7 @@ export function registerUploads(
           error: 'unsupported_format',
           message: /\.docx?$/i.test(q.filename)
             ? 'Word files are your own writing: import them under Writing → Import…'
-            : 'Upload a PDF (with a text layer), EPUB, HTML or plain text file.',
+            : 'Upload a PDF (scanned or not), EPUB, HTML or plain text file.',
         });
       const userId = uid(req);
       const sha = createHash('sha256').update(bytes).digest();
@@ -242,7 +274,7 @@ export function registerUploads(
         title: string;
         author: string | null;
         kind: string;
-        format: UploadFormat;
+        format: UploadFormat | 'pdf_scanned';
         status: string;
         license_status: string;
         exclude_from_ai: boolean;
@@ -252,13 +284,28 @@ export function registerUploads(
         created_at: string;
         passages: number;
         error: string | null;
+        /** For a scan: waiting for, or partway through, text recognition (3.2). */
+        ocr: {
+          status: string;
+          done: number | null;
+          pages: number | null;
+          confidence: number | null;
+        } | null;
       }>`
         select e.id, e.title, e.csl->'author'->0->>'literal' as author, w.kind, e.format, e.status,
                e.license_status, e.exclude_from_ai, f.byte_size::int as bytes,
                f.original_filename as filename, f.storage_key, e.created_at,
                (select count(*)::int from library.passage p where p.edition_id = e.id) as passages,
                (select r.log from library.ingestion_run r where r.edition_id = e.id
-                 and r.status = 'failed' order by r.started_at desc limit 1) as error
+                 and r.status = 'failed' order by r.started_at desc limit 1) as error,
+               case when e.format = 'pdf_scanned' then
+                 (select jsonb_build_object('status', r.status,
+                                            'done', r.metrics->'ocr_pages_done',
+                                            'pages', r.metrics->'pages',
+                                            'confidence', r.metrics->'ocr_mean_confidence')
+                    from library.ingestion_run r where r.edition_id = e.id
+                   order by r.started_at desc limit 1)
+               end as ocr
           from library.edition e
           join library.work w on w.id = e.work_id
           join library.source_file f on f.edition_id = e.id and f.role = 'original'
@@ -268,13 +315,16 @@ export function registerUploads(
         uploads: rows,
         usage: await quota(tx, userId),
         // Reads cut short by a restart: this process is not reading them.
-        stalled: rows.filter((r) => r.status === 'ingesting' && !ingesting.has(r.id)),
+        // (A scan waiting for text recognition is the worker's, not stalled.)
+        stalled: rows.filter(
+          (r) => r.status === 'ingesting' && r.format !== 'pdf_scanned' && !ingesting.has(r.id),
+        ),
       };
     });
     if (storageDir)
       for (const s of stalled) {
         const bytes = await readFile(join(storageDir, s.storage_key)).catch(() => null);
-        if (bytes) void ingest(userId, s.id, new Uint8Array(bytes), s.format);
+        if (bytes) void ingest(userId, s.id, new Uint8Array(bytes), s.format as UploadFormat);
       }
     return {
       uploads: uploads.map(({ storage_key: _k, ...u }) => u),
@@ -408,8 +458,63 @@ async function quota(tx: Tx, userId: string): Promise<{ used: number; quota: num
   return { used: Number(rows[0]?.used ?? 0), quota: Number(rows[0]?.quota ?? 0) };
 }
 
+/**
+ * Build the passages of scans the ingestion worker has read (3.2): claim each
+ * finished run, read the worker's output from the store, and write it like any
+ * other upload, as text recognition's unreviewed text. Called on a timer; safe
+ * to call from several processes (a run is claimed by one).
+ */
+export async function finishOcr(
+  db: Db,
+  storageDir: string,
+  log: { error: (o: object, m: string) => void },
+): Promise<number> {
+  let done = 0;
+  for (;;) {
+    const job = (
+      await sql<{ run_id: string; edition_id: string; owner_user_id: string }>`
+        select * from library.claim_ocr_result()`.execute(db)
+    ).rows[0];
+    if (!job) return done;
+    const { run_id: runId, edition_id: id, owner_user_id: owner } = job;
+    try {
+      await withUser(db, owner, async (tx) => {
+        const file = (
+          await sql<{ storage_key: string }>`
+            select storage_key from library.source_file
+             where edition_id = ${id} and role = 'ocr_output'
+             order by created_at desc limit 1`.execute(tx)
+        ).rows[0];
+        if (!file) throw new UploadError('Text recognition left no result for this file.');
+        const result = JSON.parse(
+          await readFile(join(storageDir, file.storage_key), 'utf8'),
+        ) as OcrResult;
+        const parsed = buildOcrEdition(result);
+        await writeText(tx, id, parsed, { engine: result.engine });
+      });
+      done++;
+    } catch (err) {
+      const message =
+        err instanceof UploadError ? err.message : 'The recognised text could not be read.';
+      if (!(err instanceof UploadError)) log.error({ err, edition: id }, 'finishing a scan failed');
+      await withUser(db, owner, async (tx) => {
+        await sql`update library.ingestion_run set status = 'failed', finished_at = now(),
+                         log = ${message} where id = ${runId}`.execute(tx);
+        await sql`update library.edition set status = 'failed', updated_at = now()
+                   where id = ${id}`.execute(tx);
+      }).catch((e) => log.error({ err: e }, 'could not record a failed scan'));
+    }
+  }
+}
+
 /** Write a read file's sections, passages and pages, and mark the edition ready. */
-async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
+async function writeText(
+  tx: Tx,
+  editionId: string,
+  ed: ImportedEdition,
+  /** Text recognition read it: its text is unreviewed, with confidences (3.2). */
+  ocr?: { engine: string },
+) {
   const original = await sql<{ id: string; fts: string }>`
     select f.id, e.fts_config::text as fts from library.source_file f
       join library.edition e on e.id = f.edition_id
@@ -420,12 +525,14 @@ async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
   if (ed.pages.length > 0)
     await sql`
       insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin,
-                                width, height)
-      select ${editionId}, i - 1, label, ${fileId}, 'born_digital', w, h
+                                width, height, ocr_engine, ocr_mean_confidence)
+      select ${editionId}, i - 1, label, ${fileId}, ${ocr ? 'ocr' : 'born_digital'}, w, h,
+             ${ocr?.engine ?? null}, c
         from unnest(${ed.pages}::text[],
                     ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[0] ?? null)}::real[],
-                    ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[1] ?? null)}::real[])
-          with ordinality as t(label, w, h, i)`.execute(tx);
+                    ${ed.pages.map((_, i) => ed.pageSizes?.[i]?.[1] ?? null)}::real[],
+                    ${ed.pages.map((_, i) => ed.pageConfidence?.[i] ?? null)}::real[])
+          with ordinality as t(label, w, h, c, i)`.execute(tx);
 
   const sectionIds = new Map<string, string>();
   for (const s of ed.sections) sectionIds.set(s.key, crypto.randomUUID());
@@ -447,8 +554,10 @@ async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
     const chunk = ed.passages.slice(i, i + BATCH);
     await sql`
       insert into library.passage (edition_id, section_id, seq, passage_key, kind, text, markup,
-                                   page_start, page_end, page_breaks, geometry, fts_config)
-      select ${editionId}, section, seq, key, kind, text, markup, ps, pe, pb, geo, ${fts}::regconfig
+                                   page_start, page_end, page_breaks, geometry, fts_config,
+                                   text_status, ocr_confidence)
+      select ${editionId}, section, seq, key, kind, text, markup, ps, pe, pb, geo, ${fts}::regconfig,
+             ${ocr ? 'ocr_unreviewed' : 'as_ingested'}, conf
         from unnest(${chunk.map((p) => sectionIds.get(p.sectionKey) ?? null)}::uuid[],
                     ${chunk.map((_, j) => i + j + 1)}::int[],
                     ${chunk.map((p) => p.key)}::text[],
@@ -458,16 +567,24 @@ async function writeText(tx: Tx, editionId: string, ed: ImportedEdition) {
                     ${chunk.map((p) => p.pageStart)}::int[],
                     ${chunk.map((p) => p.pageEnd)}::int[],
                     ${chunk.map((p) => JSON.stringify(p.pageBreaks))}::jsonb[],
-                    ${chunk.map((p) => (p.geometry ? JSON.stringify(p.geometry) : null))}::jsonb[])
-          as t(section, seq, key, kind, text, markup, ps, pe, pb, geo)`.execute(tx);
+                    ${chunk.map((p) => (p.geometry ? JSON.stringify(p.geometry) : null))}::jsonb[],
+                    ${chunk.map((p) => p.ocrConfidence ?? null)}::real[])
+          as t(section, seq, key, kind, text, markup, ps, pe, pb, geo, conf)`.execute(tx);
   }
   await sql`
     update library.ingestion_run set status = 'succeeded', finished_at = now(),
            resulting_text_version = 1, log = ${ed.warnings.join('\n') || null},
-           metrics = ${JSON.stringify({
+           metrics = metrics || ${JSON.stringify({
              pages: ed.pages.length,
              sections: ed.sections.length,
              passages: ed.passages.length,
+             ...(ocr
+               ? {
+                   low_confidence_passages: ed.passages.filter(
+                     (p) => (p.ocrConfidence ?? 1) < LOW_CONFIDENCE,
+                   ).length,
+                 }
+               : {}),
            })}::jsonb
      where edition_id = ${editionId} and status = 'running'`.execute(tx);
   await sql`update library.edition set status = 'ready', updated_at = now()

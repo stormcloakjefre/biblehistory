@@ -2092,3 +2092,14 @@ button.link {
 .page-note {
   padding: 1rem;
 }
+
+/* Text recognition's uncertain passages (3.2). */
+.reader-text .ocr-doubt {
+  text-decoration: underline wavy color-mix(in srgb, #c0392b 55%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+.ocr-notice {
+  font-size: 0.85rem;
+}

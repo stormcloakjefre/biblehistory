@@ -40,6 +40,8 @@ export interface ImportedPassage {
    * from the page's top left: [x, y, width, height].
    */
   geometry?: LineBox[];
+  /** Text recognition's mean confidence for the passage, 0–1 (scans, 3.2). */
+  ocrConfidence?: number;
 }
 
 export type { LineBox } from '@rlw/core';
@@ -51,5 +53,7 @@ export interface ImportedEdition {
   pages: string[];
   /** Each page's size in PDF points [width, height], when known (PDFs). */
   pageSizes?: [number, number][];
+  /** Text recognition's mean confidence for each page, 0–1 (scans, 3.2). */
+  pageConfidence?: (number | null)[];
   warnings: string[];
 }

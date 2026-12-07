@@ -24,6 +24,8 @@ export type UploadFormat = 'text' | 'html' | 'epub' | 'pdf_text';
 
 /** A problem with the file itself, explained in words the uploader can act on. */
 export class UploadError extends Error {}
+/** A PDF with no text layer: a scan, to be read by text recognition (3.2). */
+export class NeedsOcr extends UploadError {}
 
 export interface ParsedUpload extends ImportedEdition {
   /** A title found in the file (HTML <title>, EPUB metadata, PDF info), if any. */
@@ -186,6 +188,8 @@ interface Line {
   size: number;
   /** Where runs of the text start: [code-point offset in `text`, x]. */
   stops?: [number, number][];
+  /** Text recognition's confidence for the line, 0–1 (scans only). */
+  conf?: number;
 }
 interface PdfPage {
   lines: Line[];
@@ -241,9 +245,7 @@ export async function parsePdf(bytes: Uint8Array): Promise<ParsedUpload> {
       page.cleanup();
     }
     if (chars < MIN_CHARS_PER_PAGE * Math.max(1, Math.min(doc.numPages, 5)))
-      throw new UploadError(
-        'This PDF has no text layer (it is a scan). Scanned PDFs need text recognition (OCR), which is not available yet.',
-      );
+      throw new NeedsOcr('This PDF has no text layer (it is a scan): it needs text recognition.');
 
     const labels = ((await doc.getPageLabels()) ?? []).map((l) => l?.trim() || null);
     const pageLabels = pages.map((_, i) => labels[i] ?? String(i + 1));
@@ -398,6 +400,9 @@ export function buildPdfEdition(
     text: string;
     breaks: { offset: number; page_index: number }[];
     boxes: LineBox[];
+    /** Confidence × characters, and characters, of recognised lines. */
+    conf: number;
+    confChars: number;
   } | null = null;
   let kind: ImportedPassage['kind'] = 'paragraph';
   let startPage = 0;
@@ -420,6 +425,7 @@ export function buildPdfEdition(
         lastPage,
         acc.breaks,
         acc.boxes,
+        acc.confChars > 0 ? acc.conf / acc.confChars : undefined,
       );
     }
     acc = null;
@@ -460,7 +466,7 @@ export function buildPdfEdition(
         newPara = true;
       if (newPara) {
         flush();
-        acc = { text: '', breaks: [], boxes: [] };
+        acc = { text: '', breaks: [], boxes: [], conf: 0, confChars: 0 };
         kind = lineKind;
         startPage = pi;
       }
@@ -468,8 +474,14 @@ export function buildPdfEdition(
         text: string;
         breaks: { offset: number; page_index: number }[];
         boxes: LineBox[];
+        conf: number;
+        confChars: number;
       };
       const line = l.text.normalize('NFC');
+      if (l.conf !== undefined) {
+        a.conf += l.conf * line.length;
+        a.confChars += line.length;
+      }
       if (/\p{L}-$/u.test(a.text) && /^\p{Ll}/u.test(line)) {
         a.text = a.text.slice(0, -1); // a word broken at the line's end, joined back
         const last = a.boxes.at(-1);
@@ -501,6 +513,60 @@ export function buildPdfEdition(
   return out;
 }
 
+// ---------------------------------------------------------------------- OCR
+/**
+ * What the ingestion worker read from a scan (workers/ingest, 3.2): for each
+ * page, its size in PDF points, printed label, mean confidence and lines with
+ * their boxes (points from the top left), the start of each word, and the
+ * line's confidence. Read into passages exactly like a born-digital PDF.
+ */
+export interface OcrResult {
+  engine: string;
+  language: string;
+  title?: string | null;
+  author?: string | null;
+  outline?: { title: string; page: number }[];
+  pages: {
+    width: number;
+    height: number;
+    label?: string | null;
+    confidence: number | null;
+    lines: {
+      text: string;
+      x: number;
+      y: number;
+      right: number;
+      size: number;
+      conf: number;
+      stops?: [number, number][];
+    }[];
+  }[];
+}
+
+export function buildOcrEdition(r: OcrResult): ParsedUpload {
+  if (!Array.isArray(r.pages) || r.pages.length === 0)
+    throw new UploadError('Text recognition found no pages in this file.');
+  const pages: PdfPage[] = r.pages.map((p) => ({
+    width: p.width,
+    height: p.height,
+    lines: p.lines
+      .filter((l) => l.text.trim() !== '')
+      .map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })),
+  }));
+  if (pages.every((p) => p.lines.length === 0))
+    throw new UploadError(
+      'Text recognition found no text in this file. Is it blank, or a picture?',
+    );
+  const labels = r.pages.map((p, i) => p.label?.trim() || String(i + 1));
+  const ed = buildPdfEdition(pages, labels, r.outline ?? []);
+  return {
+    ...ed,
+    pageConfidence: r.pages.map((p) => p.confidence),
+    title: r.title?.trim() || null,
+    author: r.author?.trim() || null,
+  };
+}
+
 // ------------------------------------------------------------------ helpers
 const round = (n: number) => Math.round(n * 10) / 10;
 
@@ -529,6 +595,7 @@ function pushPassage(
   pageEnd: number | null,
   pageBreaks: { offset: number; page_index: number }[],
   geometry?: LineBox[],
+  ocrConfidence?: number,
 ) {
   const { text, markup } = b.finish();
   if (text === '') return;
@@ -544,5 +611,8 @@ function pushPassage(
     pageEnd,
     pageBreaks: pageBreaks.filter((x) => x.offset > 0 && x.offset < text.length),
     ...(geometry?.length ? { geometry } : {}),
+    ...(ocrConfidence !== undefined
+      ? { ocrConfidence: Math.round(ocrConfidence * 1000) / 1000 }
+      : {}),
   });
 }
