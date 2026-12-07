@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { type ExternalResource, fetchElsewhere } from '../api.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
 
 const STATUS: Record<ExternalResource['rights_status'], string> = {
   in_copyright: 'In copyright: link only',
@@ -28,12 +29,7 @@ export function Elsewhere({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="reader-text elsewhere">
-      <div className="search-head">
-        <h2>Sources elsewhere</h2>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to reading
-        </button>
-      </div>
+      <PanelHeader title="Outside sources" onClose={onClose} />
       <p className="muted">
         Authors and works the library links to but does not hold, because they are in copyright or
         their exact edition has not yet been confirmed as public domain. They open at their source.

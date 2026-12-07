@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type Edition, fetchPackage, NetworkError } from '../api.ts';
 import type { Download, EditionPackage } from '../local/offline.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 
 const mb = (bytes: number) =>
@@ -143,12 +144,7 @@ export function Downloads({
 
   return (
     <div className="reader-text downloads">
-      <div className="search-head">
-        <strong>Reading offline</strong>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to reading
-        </button>
-      </div>
+      <PanelHeader title="Offline reading" onClose={onClose} />
       <p className="muted small">
         A downloaded edition opens and searches without a connection. Highlights, bookmarks and your
         writing are always kept on this device.

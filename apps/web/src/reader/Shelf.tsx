@@ -13,6 +13,7 @@ import {
   type UploadQuality,
   updateUpload,
 } from '../api.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
 
 const KINDS: [string, string][] = [
   ['theology', 'Theology and devotion'],
@@ -171,12 +172,7 @@ export function Shelf({
 
   return (
     <div className="reader-text shelf">
-      <div className="search-head">
-        <strong>Your shelf</strong>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to reading
-        </button>
-      </div>
+      <PanelHeader title="My uploads" onClose={onClose} />
       <p className="muted small">
         Books and papers you upload for yourself: a PDF (a scan is read with text recognition), an
         EPUB, HTML or a plain-text file. They are private to your account and open in the reader

@@ -120,7 +120,7 @@ export function DeviceCheck({ onClose }: { onClose: () => void }) {
 
   return (
     <dialog ref={dialog} className="device-check" onClose={onClose}>
-      <h2>This device</h2>
+      <h2>Storage &amp; offline</h2>
       <ul>
         {rows.map(([name, r, action]) => (
           <li key={name} data-ok={String(r.ok)}>

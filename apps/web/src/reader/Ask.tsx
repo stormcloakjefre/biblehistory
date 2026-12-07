@@ -15,6 +15,7 @@ import {
   fetchConversations,
 } from '../api.ts';
 import { EmptyState } from '../EmptyState.tsx';
+import { PanelHeader } from '../PanelHeader.tsx';
 import { useActiveEditor } from '../writing/activeEditor.ts';
 import { AiUsage } from './AiUsage.tsx';
 import { openInReader } from './navigate.ts';
@@ -138,7 +139,7 @@ export function Ask({
 
   return (
     <div className="reader-text ask">
-      <div className="search-head">
+      <PanelHeader title="Ask" onClose={onClose}>
         <fieldset className="segmented" aria-label="Ask about">
           <button
             type="button"
@@ -171,10 +172,7 @@ export function Ask({
         <button type="button" className="quiet" onClick={() => setUsageOpen(true)}>
           Usage
         </button>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to reading
-        </button>
-      </div>
+      </PanelHeader>
 
       {status && !status.available && (
         <EmptyState title="Ask isn’t available yet">

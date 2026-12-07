@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Edition } from '../api.ts';
 import { EmptyState } from '../EmptyState.tsx';
 import type { Mark, ReadingPosition } from '../local/study.ts';
+import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 
 const ago = (iso: string) => {
@@ -57,12 +58,7 @@ export function Marks({
 
   return (
     <div className="reader-text marks">
-      <div className="search-head">
-        <strong>Your highlights and bookmarks</strong>
-        <button type="button" className="quiet" onClick={onClose}>
-          Back to reading
-        </button>
-      </div>
+      <PanelHeader title="Marks" onClose={onClose} />
 
       {positions && positions.filter((p) => byId.has(p.edition_id)).length > 0 && (
         <section aria-label="Continue reading" className="continue">
