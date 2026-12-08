@@ -17,7 +17,9 @@
   --accent: #2f4a36;
   --accent-hover: #3b5b43;
   --accent-soft: #e3e9da; /* sage: selected rows, quotes */
-  --highlight: #d6e2c8; /* sage: a passage you jumped to or marked */
+  --highlight: #d6e2c8; /* sage: a passage you jumped to, as it flashes */
+  --find: #eddcb5; /* ochre: words a search found; not to be confused with a sage mark */
+  --nav-current: var(--accent-soft);
   --accent-ink: #2f4a36; /* green text on paper */
   --on-accent: #f7f4ec; /* text on a green button */
 
@@ -59,9 +61,11 @@
     --field-border: #6e7264;
 
     --accent: #4e7559; /* buttons and rules: deep enough not to glow */
-    --accent-hover: #5a8366;
+    --accent-hover: #44684f; /* darker on hover, so the light label keeps its contrast */
     --accent-soft: #26332a;
     --highlight: #2f4535;
+    --find: #4a3f22;
+    --nav-current: #2c3b30;
     --accent-ink: #a5c4ab;
     --on-accent: #f4f2ea;
 
@@ -403,23 +407,38 @@ input:where([type="checkbox"], [type="radio"]) {
 
 .sync .dot {
   flex: none;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: var(--success);
+  color: var(--success);
 }
 
 .sync[data-state="syncing"] .dot {
-  background: var(--accent);
+  color: var(--accent-ink);
+  animation: spin 1.2s linear infinite;
 }
 
 .sync[data-state="offline"] .dot,
 .sync[data-state="signed-out"] .dot {
-  background: var(--warning);
+  color: var(--warning);
 }
 
 .sync[data-state="error"] .dot {
-  background: var(--danger);
+  color: var(--danger);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync[data-state="syncing"] .dot {
+    animation: none;
+  }
+}
+
+.reauth-error {
+  align-self: center;
+  font-size: 0.85rem;
+  color: var(--danger);
 }
 
 .reauth {
@@ -507,7 +526,7 @@ input:where([type="checkbox"], [type="radio"]) {
   background: var(--surface);
 }
 .side-item[aria-current="page"] {
-  background: var(--accent-soft);
+  background: var(--nav-current);
   color: var(--accent-ink);
   font-weight: 600;
 }
@@ -534,9 +553,41 @@ input:where([type="checkbox"], [type="radio"]) {
   text-align: start;
 }
 
+/* A quiet line of scripture in the sidebar's empty foot, where there is room. */
+.side-epigraph {
+  margin: auto 0.65rem 0.9rem;
+  padding-top: 1rem;
+  font-family: var(--serif);
+  color: var(--muted);
+}
+.side-epigraph blockquote {
+  margin: 0;
+  font-size: 0.88rem;
+  font-style: italic;
+  line-height: 1.4;
+}
+.side-epigraph figcaption {
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
+}
+.side-epigraph + .side-foot {
+  margin-top: 0;
+}
+/* Too short, or collapsed: the epigraph keeps its place but shows nothing. */
+@media (max-height: 760px) {
+  .side-epigraph > * {
+    display: none;
+  }
+}
+
 /* Collapsed, or a smaller laptop: icons only, names as tooltips. */
 .sidebar[data-collapsed] {
   width: auto;
+}
+.sidebar[data-collapsed] .side-epigraph > * {
+  display: none;
 }
 .sidebar[data-collapsed] .side-label,
 .sidebar[data-collapsed] .side-heading,
@@ -578,28 +629,28 @@ input:where([type="checkbox"], [type="radio"]) {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--nav-current);
+  color: var(--accent-ink);
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 .avatar:hover,
 .avatar[aria-expanded="true"] {
-  background: var(--accent-hover);
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface));
 }
 
-/* The compact sync state on a narrow screen: the dot alone. */
+/* The compact sync state on a narrow screen: the icon alone, a full-size target. */
 .sync-compact .sync-badge {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   justify-content: center;
   padding: 0;
   font-size: 0;
 }
 .sync-compact .sync .dot {
-  width: 0.7rem;
-  height: 0.7rem;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .menu {
@@ -726,6 +777,14 @@ input:where([type="checkbox"], [type="radio"]) {
 .panel-close {
   margin-left: auto;
 }
+.ask-usage {
+  margin-left: auto;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.ask-usage + .panel-close {
+  margin-left: 0;
+}
 
 @media (max-width: 700px) {
   .user-name {
@@ -749,16 +808,17 @@ input:where([type="checkbox"], [type="radio"]) {
 .doc-list {
   border-right: 1px solid var(--line);
   overflow: auto;
-  padding: 1rem;
+  padding: 0 1rem 1rem;
   display: flex;
   flex-direction: column;
   gap: 0.6rem;
 }
 
-.doc-list-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
+.doc-list > .doc-list-actions {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -1rem 0.25rem;
 }
 
 .doc-list input[type="search"] {
@@ -795,7 +855,8 @@ input:where([type="checkbox"], [type="radio"]) {
 
 .doc-title {
   font-family: var(--serif);
-  font-size: 1.02rem;
+  font-size: 1.1rem;
+  font-weight: 500;
 }
 
 .doc-meta,
@@ -844,16 +905,18 @@ input:where([type="checkbox"], [type="radio"]) {
 }
 
 .editor {
+  --pad-x: 2rem;
   overflow: auto;
-  padding: 1rem 2rem 4rem;
+  padding: 0 var(--pad-x) 4rem;
 }
 
-.editor-bar {
-  display: flex;
+/* The editor's header runs edge to edge and stays put while the document scrolls. */
+.editor > .editor-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+  margin: 0 calc(-1 * var(--pad-x)) 1.25rem;
 }
 
 /* The document's properties, under its title: small chips that are selects. */
@@ -1026,7 +1089,7 @@ input:where([type="checkbox"], [type="radio"]) {
     border-right: 0;
   }
   .editor {
-    padding: 1rem 1.25rem 4rem;
+    --pad-x: 1.25rem;
   }
   .editor .back {
     display: inline-block;
@@ -1089,23 +1152,174 @@ input:where([type="checkbox"], [type="radio"]) {
   flex-direction: column;
   padding: 0;
   overflow: hidden;
+  container-type: inline-size;
 }
 
-.reader-bar {
+/* ------------------------------------------------------------ pane headers
+ * The reader's and the writer's headers share one band: same height, same
+ * rule, same tint, so the two panes line up across the divider. */
+.pane-head {
   display: flex;
-  gap: 0.4rem;
   align-items: center;
-  padding: 0.6rem 1rem;
+  gap: 0.25rem;
+  min-height: 3.25rem;
+  padding: 0.4rem 0.75rem;
   border-bottom: 1px solid var(--line);
-  flex-wrap: wrap;
+  background: var(--surface-2);
 }
 
-.reader-bar select {
+/* A native select that reads as text: "KJV ⌄". The select covers it, invisible. */
+.ghost-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   min-width: 0;
-  max-width: 24rem;
-  flex: 1 1 10rem;
-  padding-block: 0.35rem;
-  padding-inline-start: 0.6rem;
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: 0.92rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ghost-select > :where(svg) {
+  flex: none;
+  color: var(--muted);
+}
+.ghost-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ghost-select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+}
+.ghost-select:hover {
+  background: var(--surface);
+}
+.ghost-select:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.reader-edition {
+  max-width: 11rem;
+  flex: none;
+}
+.reader-place {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: 0.35rem;
+  margin-inline-start: 0.1rem;
+  border-inline-start: 1px solid var(--line);
+}
+.reader-place :where(.ghost-select) {
+  font-weight: 500;
+}
+.reader-book,
+.reader-section {
+  max-width: 14rem;
+}
+.reader-pages {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* Go to a reference or search: one field, with its icon and a visible hint. */
+.reader-find {
+  flex: 0 1 15rem;
+  min-width: 8rem;
+  margin-inline-start: auto;
+  transition: flex-basis 0.15s ease;
+}
+.reader-find:focus-within {
+  flex-basis: 20rem;
+}
+.reader-find form {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.reader-find :where(form > svg) {
+  position: absolute;
+  left: 0.6rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.reader-find :where(input) {
+  flex: 1;
+  min-width: 0;
+  height: 2.1rem;
+  padding: 0 0.6rem 0 2rem;
+  font-size: 0.88rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.reader-find :where(input:focus) {
+  border-color: var(--field-border);
+}
+.find-toggle {
+  display: none;
+}
+.reader-tools {
+  flex: none;
+}
+
+/* A narrow reader (phone, portrait iPad, a thin pane): the field is behind a
+ * button, and opens as a row of its own. */
+@container (max-width: 34rem) {
+  .reader-bar {
+    flex-wrap: wrap;
+  }
+  .reader-find {
+    display: none;
+  }
+  .find-toggle {
+    display: inline-grid;
+    margin-inline-start: auto;
+  }
+  .reader-bar[data-find] .reader-find {
+    display: block;
+    order: 10;
+    flex: 1 0 100%;
+    max-width: none;
+    margin: 0.2rem 0 0.1rem;
+  }
+  .pane-head {
+    gap: 0;
+    padding-inline: 0.4rem;
+  }
+  .ghost-select {
+    padding-inline: 0.35rem;
+  }
+  .reader-edition {
+    max-width: 5.5rem;
+  }
+  .reader-place {
+    padding-inline-start: 0.1rem;
+  }
+  .reader-place :where(.ghost-select > svg) {
+    display: none;
+  }
+  .reader-place .icon-button {
+    width: 1.9rem;
+  }
+  .reader-book,
+  .reader-section {
+    max-width: 7rem;
+  }
 }
 
 /* The text sits in a centred column of comfortable width (about 70
@@ -1113,7 +1327,7 @@ input:where([type="checkbox"], [type="radio"]) {
 .reader-text {
   flex: 1;
   overflow: auto;
-  padding: 1.75rem max(2rem, calc((100% - 44rem) / 2)) 3rem;
+  padding: 1.75rem max(2rem, calc((100% - 31em) / 2)) 3rem;
   font-family: var(--serif);
   font-size: calc(1.28rem * var(--reader-scale, 1));
   line-height: 1.6;
@@ -1157,9 +1371,10 @@ input:where([type="checkbox"], [type="radio"]) {
   color: var(--muted);
 }
 .reader-eyebrow {
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--serif);
+  font-size: 1rem;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
 }
 .reader-where:empty {
   display: none;
@@ -1199,7 +1414,6 @@ input:where([type="checkbox"], [type="radio"]) {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
-  margin-left: auto;
 }
 
 /* The search field's clear button, in the interface's colours. */
@@ -1388,33 +1602,6 @@ button.note-mark {
 }
 
 /* ------------------------------------------------------------ reader: find and search */
-.reader-nav {
-  padding-top: 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.reader-bar:first-child {
-  border-bottom: 0;
-}
-
-.reader-find {
-  flex: 1 1 12rem;
-  max-width: 30rem;
-  display: flex;
-}
-
-.reader-find input {
-  flex: 1;
-  min-width: 0;
-  padding: 0.3rem 0.6rem;
-  font: inherit;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.reader-bar select.reader-chapter {
-  flex: 0 0 5rem;
-}
 
 .reader-notice {
   margin: 0;
@@ -1425,9 +1612,20 @@ button.note-mark {
 }
 
 .passage.target {
-  background: var(--highlight);
   border-radius: 3px;
-  box-shadow: 0 0 0 2px var(--highlight);
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  animation: target-flash 2.2s ease-out;
+}
+@keyframes target-flash {
+  from,
+  25% {
+    background: var(--highlight);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .passage.target {
+    animation: none;
+  }
 }
 
 .search-results {
@@ -1496,16 +1694,14 @@ button.note-mark {
 
 .hit-text {
   font-family: var(--serif);
+  font-size: 1.08rem;
+  font-weight: 500;
 }
 
 .hit-text mark {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  border-radius: 2px;
+  background: var(--find);
   color: inherit;
-}
-
-.reader-find form {
-  flex: 1;
-  display: flex;
 }
 
 fieldset.segmented {
@@ -1560,10 +1756,18 @@ fieldset.segmented {
 }
 
 .selection-bar .cite-actions {
+  padding-left: 0;
+  border-left: 0;
+}
+.selection-bar .more-wrap {
   position: relative;
 }
 
-.insert-button {
+/* Quote and Cite: the step from reading to writing, first in the row. */
+.selection-bar .cite-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   color: var(--accent-ink);
   font-weight: 600;
 }
@@ -1630,11 +1834,6 @@ fieldset.segmented {
   font-family: var(--sans);
   font-size: 0.92rem;
   line-height: 1.45;
-}
-
-.elsewhere h2 {
-  font-size: 1.1rem;
-  margin: 0;
 }
 
 .elsewhere h3 {
@@ -1912,12 +2111,12 @@ button.danger {
   flex: 1;
   display: flex;
 }
-.tabbar > button[aria-pressed="true"],
+.tabbar > button[aria-current="page"],
 .tab-more > button[aria-expanded="true"] {
   color: var(--accent-ink);
   font-weight: 650;
 }
-.tabbar > button[aria-pressed="true"] svg {
+.tabbar > button[aria-current="page"] svg {
   stroke-width: 2.4;
 }
 
@@ -2049,6 +2248,25 @@ button.danger {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
+}
+.dl-storage {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.dl-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+.dl-done > :where(svg) {
+  color: var(--success);
+}
+.dl-group-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 .dl-group-head {
   display: flex;
@@ -3240,16 +3458,18 @@ button.link {
 }
 .shelf-row h3 {
   margin: 0 0 0.9rem;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  font-weight: 500;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
   color: var(--muted);
 }
 .covers {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.25rem, 1fr));
-  gap: 1.6rem 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 10.5rem));
+  justify-content: start;
+  gap: 1.75rem 1.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -3266,7 +3486,8 @@ button.link {
   text-align: start;
 }
 .cover {
-  --tone: #4a4a42;
+  --base: #4a4a42;
+  --tone: var(--base);
   --ink: #f3ecd9;
   --gilt: #d8c48d;
   position: relative;
@@ -3294,23 +3515,46 @@ button.link {
     box-shadow 0.15s ease;
 }
 .cover[data-tone="scripture"] {
-  --tone: #2f4a36;
+  --base: #2f4a36;
 }
 .cover[data-tone="fathers"] {
-  --tone: #6b3a34;
+  --base: #6b3a34;
 }
 .cover[data-tone="commentary"] {
-  --tone: #3d5168;
+  --base: #3d5168;
 }
 .cover[data-tone="theology"] {
-  --tone: #6b5426;
+  --base: #6b5426;
 }
 .cover[data-tone="upload"] {
-  --tone: #ece5d4;
+  --base: #ece5d4;
   --ink: #23251f;
   --gilt: #8f8670;
   outline: 1px solid var(--line-strong);
   outline-offset: -1px;
+}
+/* Books on one shelf share a colour, but not the same shade. */
+.cover[data-variant="1"] {
+  --tone: color-mix(in oklab, var(--base) 86%, #fff);
+}
+.cover[data-variant="2"] {
+  --tone: color-mix(in oklab, var(--base) 82%, #000);
+}
+.cover[data-variant="3"] {
+  --tone: color-mix(in oklab, var(--base) 85%, #8a6d3b);
+}
+.cover[data-tone="upload"] {
+  --tone: var(--base);
+}
+@media (prefers-color-scheme: dark) {
+  /* Dark covers on a dark page need an edge. */
+  .cover {
+    box-shadow:
+      inset 0 0 0 7px var(--tone),
+      inset 0 0 0 8px color-mix(in srgb, var(--gilt) 45%, transparent),
+      0 0 0 1px rgb(255 255 255 / 0.08),
+      var(--shadow-2);
+  }
 }
 .cover-kind {
   position: absolute;
@@ -3405,6 +3649,7 @@ button.link {
   }
   .covers {
     grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+    justify-content: stretch;
     gap: 1.25rem 0.9rem;
   }
   .cover {

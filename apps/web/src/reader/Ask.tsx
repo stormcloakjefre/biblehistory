@@ -180,23 +180,25 @@ export function Ask({
   return (
     <div className="reader-text ask">
       <PanelHeader title="Ask" onClose={onClose}>
-        <fieldset className="segmented" aria-label="Ask about">
-          <button
-            type="button"
-            aria-pressed={scope === 'edition'}
-            disabled={!editionId}
-            onClick={() => setScope('edition')}
-          >
-            {editionLabel ?? 'This book'}
-          </button>
-          <button
-            type="button"
-            aria-pressed={scope === 'library'}
-            onClick={() => setScope('library')}
-          >
-            Whole library
-          </button>
-        </fieldset>
+        {status?.available !== false && (
+          <fieldset className="segmented" aria-label="Ask about">
+            <button
+              type="button"
+              aria-pressed={scope === 'edition'}
+              disabled={!editionId}
+              onClick={() => setScope('edition')}
+            >
+              {editionLabel ?? 'This book'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={scope === 'library'}
+              onClick={() => setScope('library')}
+            >
+              Whole library
+            </button>
+          </fieldset>
+        )}
         {conversation && (
           <button
             type="button"
@@ -209,14 +211,22 @@ export function Ask({
             New question
           </button>
         )}
-        <button type="button" className="quiet" onClick={() => setUsageOpen(true)}>
-          Usage
-        </button>
+        {status?.available !== false && (
+          <button
+            type="button"
+            className="quiet ask-usage"
+            title="What the AI has cost this month, and your limit"
+            onClick={() => setUsageOpen(true)}
+          >
+            Usage
+          </button>
+        )}
       </PanelHeader>
 
       {status && !status.available && (
-        <EmptyState title="Ask isn’t available yet">
-          It needs an AI service key on the server. Everything else works without it.
+        <EmptyState title="Ask isn’t set up yet">
+          Ask answers questions from the passages in your library once the server has an AI service.
+          Reading, searching, highlighting and writing all work without it.
         </EmptyState>
       )}
       {messages.length === 0 && past.length > 0 && (

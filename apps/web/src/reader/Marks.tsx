@@ -113,7 +113,7 @@ export function Marks({
             />
           ))}
           <button type="button" className="quiet" onClick={() => setColours(!colours)}>
-            {colours ? 'Done naming' : 'Name colours'}
+            {colours ? 'Done' : 'Rename colours…'}
           </button>
         </fieldset>
         {tags && tags.length > 0 && (

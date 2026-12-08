@@ -76,7 +76,7 @@ export function DocumentList({
 
   return (
     <nav className="doc-list" aria-label="Your writing">
-      <div className="doc-list-actions">
+      <div className="pane-head doc-list-actions">
         <Menu
           label="New"
           align="start"

@@ -11,7 +11,7 @@ import {
   Heading3,
   History,
   Italic,
-  LibraryBig,
+  Lightbulb,
   Link2,
   List,
   ListOrdered,
@@ -108,7 +108,7 @@ export function DocumentEditor({
 
   return (
     <article className="editor">
-      <div className="editor-bar">
+      <div className="pane-head editor-bar">
         <button
           type="button"
           className="quiet back"
@@ -145,7 +145,7 @@ export function DocumentEditor({
           aria-pressed={suggesting}
           onClick={() => setSuggesting(!suggesting)}
         >
-          <LibraryBig size={18} aria-hidden="true" />
+          <Lightbulb size={18} aria-hidden="true" />
         </button>
         <Menu
           label="More for this document"
@@ -456,7 +456,7 @@ function Toolbar({ editor, docId }: { editor: Editor; docId: string }) {
           onClick={() => setCiting(true)}
         >
           <BookMarked size={17} aria-hidden="true" />
-          Cite source…
+          Outside source…
         </button>
         <button
           type="button"

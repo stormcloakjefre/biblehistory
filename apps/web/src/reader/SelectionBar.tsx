@@ -1,12 +1,14 @@
 import type { CitationKind } from '@rlw/core';
 import { type AnchorDraft, bookByOsis, makeAnchor, type PassagePoint } from '@rlw/core';
 import { rangeToPassageRange } from '@rlw/core/dom';
+import { BookMarked, Ellipsis, Quote } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Edition, Passage } from '../api.ts';
 import type { AnchorInput } from '../local/study.ts';
 import { useSession, useStoreQuery } from '../session.ts';
 import { insertCitation, useActiveEditor } from '../writing/activeEditor.ts';
 import { runResearch } from './Ask.tsx';
+import { useAiAvailable } from './aiStatus.ts';
 
 interface Selected {
   text: string;
@@ -88,6 +90,7 @@ export function SelectionBar({
   const [copied, setCopied] = useState(false);
   const [inserting, setInserting] = useState(false);
   const editor = useActiveEditor();
+  const ai = useAiAvailable();
   const barRef = useRef<HTMLDivElement>(null);
   /** Where the bar sits: just above the selection, or below it when there is no room above. */
   const [barTop, setBarTop] = useState<number | null>(null);
@@ -234,6 +237,30 @@ export function SelectionBar({
       }}
     >
       <span className="selection-ref">{selected.reference}</span>
+      {editor && (
+        <span className="cite-actions">
+          <button
+            type="button"
+            className="quiet cite-button"
+            title="The words, with a footnote, into the open document"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void cite('quotation')}
+          >
+            <Quote size={15} aria-hidden="true" />
+            Quote
+          </button>
+          <button
+            type="button"
+            className="quiet cite-button"
+            title="A footnote to this passage, in the open document"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void cite('reference')}
+          >
+            <BookMarked size={15} aria-hidden="true" />
+            Cite
+          </button>
+        </span>
+      )}
       <span className="swatches">
         {styles?.map((st) => (
           <button
@@ -266,59 +293,86 @@ export function SelectionBar({
         >
           {copied ? 'Copied' : 'Copy'}
         </button>
-        <button
-          type="button"
-          className="quiet"
-          title="What the authors in your library say about this passage (AI)"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() =>
-            runResearch(
-              { kind: 'compare', passage_id: selected.anchor.start.passageId },
-              `Compare the authors on ${selected.reference}`,
-            )
-          }
-        >
-          Compare authors
-        </button>
+        {(editor || ai !== false) && (
+          <span className="more-wrap">
+            <button
+              type="button"
+              className="quiet icon-button"
+              aria-label="More for this passage"
+              aria-haspopup="menu"
+              aria-expanded={inserting}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                setInserting(!inserting);
+                // From the keyboard, move into the menu; a click leaves the selection be.
+                if (!inserting && e.detail === 0)
+                  requestAnimationFrame(() =>
+                    barRef.current
+                      ?.querySelector<HTMLElement>('.insert-menu [role=menuitem]')
+                      ?.focus(),
+                  );
+              }}
+            >
+              <Ellipsis size={18} aria-hidden="true" />
+            </button>
+            {inserting && (
+              <span
+                className="insert-menu"
+                role="menu"
+                aria-label="More for this passage"
+                onKeyDown={(e) => {
+                  const items = [
+                    ...e.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]'),
+                  ];
+                  const at = items.indexOf(document.activeElement as HTMLElement);
+                  const go = (i: number) => {
+                    e.preventDefault();
+                    items[(i + items.length) % items.length]?.focus();
+                  };
+                  if (e.key === 'ArrowDown') go(at + 1);
+                  else if (e.key === 'ArrowUp') go(at - 1);
+                  else if (e.key === 'Home') go(0);
+                  else if (e.key === 'End') go(items.length - 1);
+                  else if (e.key === 'Tab') setInserting(false);
+                }}
+              >
+                {editor && (
+                  <button
+                    type="button"
+                    className="insert-item"
+                    role="menuitem"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => void cite('paraphrase')}
+                  >
+                    <span className="insert-label">Paraphrase</span>
+                    <span className="insert-hint">A footnote for your own wording</span>
+                  </button>
+                )}
+                {ai !== false && (
+                  <button
+                    type="button"
+                    className="insert-item"
+                    role="menuitem"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setInserting(false);
+                      runResearch(
+                        { kind: 'compare', passage_id: selected.anchor.start.passageId },
+                        `Compare the authors on ${selected.reference}`,
+                      );
+                    }}
+                  >
+                    <span className="insert-label">Compare authors</span>
+                    <span className="insert-hint">
+                      What the authors in your library say about this passage (AI)
+                    </span>
+                  </button>
+                )}
+              </span>
+            )}
+          </span>
+        )}
       </span>
-      {editor && (
-        <span className="cite-actions">
-          <button
-            type="button"
-            className="quiet insert-button"
-            aria-haspopup="menu"
-            aria-expanded={inserting}
-            title="Put this passage into the open document"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setInserting(!inserting)}
-          >
-            Insert <span aria-hidden="true">▾</span>
-          </button>
-          {inserting && (
-            <span className="insert-menu" role="menu" aria-label="Insert into your document">
-              {(
-                [
-                  ['quotation', 'Quote', 'The words, with a footnote'],
-                  ['reference', 'Cite', 'A footnote to this passage'],
-                  ['paraphrase', 'Paraphrase', 'A footnote for your own wording'],
-                ] as const
-              ).map(([kind, label, hint]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className="insert-item"
-                  role="menuitem"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => void cite(kind)}
-                >
-                  <span className="insert-label">{label}</span>
-                  <span className="insert-hint">{hint}</span>
-                </button>
-              ))}
-            </span>
-          )}
-        </span>
-      )}
     </div>
   );
 }

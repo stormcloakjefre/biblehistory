@@ -335,23 +335,28 @@ export function Shelf({
       {shelf && (
         <section>
           <h4>
-            {shelf.uploads.length} upload{shelf.uploads.length === 1 ? '' : 's'} ·{' '}
-            {size(shelf.used)} of {size(shelf.quota)} used
+            {shelf.uploads.length === 0
+              ? `Nothing uploaded yet · room for ${size(shelf.quota)}`
+              : `${shelf.uploads.length} upload${shelf.uploads.length === 1 ? '' : 's'} · ${size(shelf.used)} of ${size(shelf.quota)} used`}
           </h4>
-          <div className="quota" aria-hidden="true">
-            <div className="quota-fill" style={{ width: `${Math.min(100, used * 100)}%` }} />
-          </div>
-          <div className="shelf-view">
-            <button
-              type="button"
-              className="quiet"
-              aria-pressed={quality}
-              onClick={() => setQuality(!quality)}
-              title="How well each book was read: unchecked text, corrections, page positions"
-            >
-              {quality ? 'List' : 'Quality'}
-            </button>
-          </div>
+          {shelf.uploads.length > 0 && (
+            <div className="quota" aria-hidden="true">
+              <div className="quota-fill" style={{ width: `${Math.min(100, used * 100)}%` }} />
+            </div>
+          )}
+          {shelf.uploads.length > 0 && (
+            <div className="shelf-view">
+              <button
+                type="button"
+                className="quiet"
+                aria-pressed={quality}
+                onClick={() => setQuality(!quality)}
+                title="How well each book was read: unchecked text, corrections, page positions"
+              >
+                {quality ? 'List' : 'Quality'}
+              </button>
+            </div>
+          )}
           {quality ? (
             <QualityTable uploads={shelf.uploads} onOpen={onOpen} />
           ) : (

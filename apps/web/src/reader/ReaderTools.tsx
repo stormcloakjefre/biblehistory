@@ -1,5 +1,5 @@
-import { ALargeSmall, Minus, Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ALargeSmall, ChevronDown, Minus, Plus } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Menu } from '../Menu.tsx';
 import type { useReadingMode } from './paging.ts';
 
@@ -151,5 +151,27 @@ export function ReadingProgress({
     <div className="reader-progress" aria-hidden="true">
       <span ref={bar} />
     </div>
+  );
+}
+
+/**
+ * A native select that reads as plain text with a chevron, for the reader's
+ * header: "KJV ⌄  ‹ John ⌄ 1 ⌄ ›". The select itself covers the text, so it
+ * keeps the platform's own picker, keyboard handling and accessible name.
+ */
+export function GhostSelect({
+  label,
+  shown,
+  className,
+  ...props
+}: { label: string; shown: ReactNode } & Omit<ComponentProps<'select'>, 'aria-label'>) {
+  return (
+    <span className={`ghost-select${className ? ` ${className}` : ''}`}>
+      <span className="ghost-value" aria-hidden="true">
+        {shown}
+      </span>
+      <ChevronDown size={14} aria-hidden="true" />
+      <select aria-label={label} {...props} />
+    </span>
   );
 }
