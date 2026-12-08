@@ -1,3 +1,4 @@
+import { CircleCheck, CloudOff, CloudUpload, LogIn, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { login } from './api.ts';
 import { useSession, useSyncStatus } from './session.ts';
@@ -15,6 +16,7 @@ export function SyncBadge() {
   const status = useSyncStatus();
   const { sync, user } = useSession();
   const [reauth, setReauth] = useState(false);
+  const [wrong, setWrong] = useState(false);
   const waiting = status.pending > 0 ? ` · ${status.pending} waiting` : '';
 
   const label = {
@@ -23,6 +25,14 @@ export function SyncBadge() {
     offline: `Offline · saved on this device${waiting}`,
     'signed-out': `Signed out · saved on this device${waiting}`,
     error: `Sync problem · saved on this device${waiting}`,
+  }[status.state];
+  // A shape for each state as well as a colour, so it reads without colour too.
+  const Icon = {
+    idle: status.pending > 0 ? CloudUpload : CircleCheck,
+    syncing: RefreshCw,
+    offline: CloudOff,
+    'signed-out': LogIn,
+    error: TriangleAlert,
   }[status.state];
 
   return (
@@ -33,7 +43,7 @@ export function SyncBadge() {
         title={`Last synced: ${ago(status.lastSyncedAt)}${status.error ? `\n${status.error}` : ''}`}
         onClick={() => (status.state === 'signed-out' ? setReauth(true) : void sync.syncNow())}
       >
-        <span className="dot" aria-hidden="true" />
+        <Icon className="dot" size={15} aria-hidden="true" />
         {label}
       </button>
       {reauth && (
@@ -45,9 +55,10 @@ export function SyncBadge() {
             try {
               await login(user.email, String(pw));
               setReauth(false);
+              setWrong(false);
               void sync.syncNow();
             } catch {
-              window.alert('That password did not work.');
+              setWrong(true);
             }
           }}
         >
@@ -59,6 +70,11 @@ export function SyncBadge() {
             required
           />
           <button type="submit">Sign in again</button>
+          {wrong && (
+            <span className="reauth-error" role="alert">
+              That password did not work.
+            </span>
+          )}
         </form>
       )}
     </span>

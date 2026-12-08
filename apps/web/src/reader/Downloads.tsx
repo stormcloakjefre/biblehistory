@@ -1,11 +1,17 @@
+import { CircleCheck, Download as DownloadIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { type Edition, fetchPackage, NetworkError } from '../api.ts';
 import type { Download, EditionPackage } from '../local/offline.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 
+/** A size people read at a glance: 12 KB, 3.4 MB, 10.7 GB. */
 const mb = (bytes: number) =>
-  bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+  bytes < 1e6
+    ? `${Math.max(1, Math.round(bytes / 1e3))} KB`
+    : bytes < 1e9
+      ? `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`
+      : `${(bytes / 1e9).toFixed(1)} GB`;
 
 /** Downloads in progress, shared by every component that shows them. */
 const active = new Map<string, number>();
@@ -119,13 +125,23 @@ export function Downloads({
     const d = byId.get(e.id);
     if (!d)
       return (
-        <button type="button" disabled={offline} onClick={() => void get([e.id])}>
-          Download
+        <button
+          type="button"
+          className="quiet icon-button"
+          aria-label={`Download ${e.abbreviation ?? e.title}`}
+          title="Download for offline reading"
+          disabled={offline}
+          onClick={() => void get([e.id])}
+        >
+          <DownloadIcon size={18} aria-hidden="true" />
         </button>
       );
     return (
       <>
-        <span className="muted">{mb(d.bytes)}</span>
+        <span className="muted dl-done">
+          <CircleCheck size={15} aria-hidden="true" />
+          {mb(d.bytes)}
+        </span>
         {d.latest_version && (
           <button type="button" disabled={offline} onClick={() => void get([e.id])}>
             Update
@@ -171,15 +187,15 @@ export function Downloads({
         </section>
       )}
 
-      <section>
-        <h4>
-          On this device: {downloads.length} edition{downloads.length === 1 ? '' : 's'}, {mb(total)}
-          {estimate.quota
-            ? ` (browser storage ${mb(estimate.usage ?? 0)} of ${mb(estimate.quota)})`
-            : ''}
-          {persisted === true && ' · protected from clearing'}
-        </h4>
-      </section>
+      <p className="dl-storage">
+        {downloads.length === 0
+          ? 'Nothing downloaded on this device yet.'
+          : `Downloaded on this device: ${downloads.length} edition${downloads.length === 1 ? '' : 's'}, ${mb(total)}.`}
+        {estimate.quota
+          ? ` Room for about ${mb(Math.max(0, estimate.quota - (estimate.usage ?? 0)))} more.`
+          : ''}
+        {persisted === true && ' Kept safe from automatic clearing.'}
+      </p>
 
       {groups.map(([label, list]) => {
         const missing = list.filter((e) => !byId.has(e.id) || byId.get(e.id)?.latest_version);
@@ -187,14 +203,15 @@ export function Downloads({
           <section key={label} className="dl-group">
             <div className="dl-group-head">
               <h4>{label}</h4>
-              {missing.length > 0 && (
+              {missing.length > 1 && (
                 <button
                   type="button"
                   className="quiet"
                   disabled={offline || downloading.size > 0}
                   onClick={() => void get(missing.map((e) => e.id))}
                 >
-                  Download all {missing.length}
+                  <DownloadIcon size={16} aria-hidden="true" />
+                  Download all
                 </button>
               )}
             </div>

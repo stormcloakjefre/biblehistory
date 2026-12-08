@@ -35,6 +35,7 @@ import { Menu, MenuItem } from '../Menu.tsx';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
 import { Ask, runResearch } from './Ask.tsx';
+import { useAiAvailable } from './aiStatus.ts';
 import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
@@ -245,6 +246,7 @@ export function ReaderPane() {
   );
 
   const textSize = useTextSize();
+  const ai = useAiAvailable();
   const titleOf = (s: Section) =>
     s.kind === 'chapter' && currentBook
       ? (names.get(s.id) ?? s.label ?? '')
@@ -666,7 +668,7 @@ export function ReaderPane() {
                     {checking ? 'Stop checking the text' : 'Check text'}
                   </MenuItem>
                 )}
-                {sectionId && current && (
+                {sectionId && current && ai !== false && (
                   <MenuItem
                     icon={<ListCollapse size={16} />}
                     hint="A summary of this section from its own words (AI)"

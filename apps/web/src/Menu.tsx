@@ -2,8 +2,9 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 /**
  * A button that opens a short list of actions. Closes on a click outside, on
- * Escape (focus goes back to the button) and after an item is chosen; the
- * arrow keys move between items.
+ * Tab, on Escape and after an item is chosen; after Escape or a choice, focus
+ * goes back to the button unless the action moved it somewhere. The arrow
+ * keys move between items.
  */
 export function Menu({
   label,
@@ -45,11 +46,23 @@ export function Menu({
     setOpen(false);
     trigger.current?.focus();
   };
+  /** After an item acts: back to the button, unless the action took focus (a dialog, an editor). */
+  const done = () => {
+    setOpen(false);
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || root.current?.contains(at)) trigger.current?.focus();
+    });
+  };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
       close();
+      return;
+    }
+    if (e.key === 'Tab') {
+      setOpen(false);
       return;
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
@@ -93,7 +106,7 @@ export function Menu({
           className={`menu-list menu-${align} menu-${placement}`}
           onKeyDown={onKeyDown}
         >
-          {children(() => setOpen(false))}
+          {children(done)}
         </div>
       )}
     </div>
