@@ -3,14 +3,14 @@ import { useState } from 'react';
 import type { Edition } from '../api.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 
-/** A cover's colour and label, by what kind of work it is. */
-const SHELVES: Record<string, { tone: string; label: string }> = {
-  'My uploads': { tone: 'upload', label: 'Upload' },
-  Scripture: { tone: 'scripture', label: 'Scripture' },
-  'Church Fathers': { tone: 'fathers', label: 'Church Fathers' },
-  Commentaries: { tone: 'commentary', label: 'Commentary' },
-  'Theology and devotion': { tone: 'theology', label: 'Theology' },
-  Other: { tone: 'other', label: 'Library' },
+/** A cover's colour, by what kind of work it is. */
+const SHELVES: Record<string, { tone: string }> = {
+  'My uploads': { tone: 'upload' },
+  Scripture: { tone: 'scripture' },
+  'Church Fathers': { tone: 'fathers' },
+  Commentaries: { tone: 'commentary' },
+  'Theology and devotion': { tone: 'theology' },
+  Other: { tone: 'other' },
 };
 
 /**
@@ -68,7 +68,7 @@ export function Library({
       </PanelHeader>
       {shown.length === 0 && <p className="muted">Nothing in the library matches “{filter}”.</p>}
       {shown.map(([name, list]) => {
-        const shelf = SHELVES[name] ?? { tone: 'other', label: 'Library' };
+        const shelf = SHELVES[name] ?? { tone: 'other' };
         return (
           <section key={name} className="shelf-row" aria-label={name}>
             <h3>{name}</h3>
@@ -81,8 +81,13 @@ export function Library({
                     aria-current={e.id === editionId ? 'true' : undefined}
                     onClick={() => onOpen(e.id)}
                   >
-                    <span className="cover" data-tone={shelf.tone} aria-hidden="true">
-                      <span className="cover-kind">{e.abbreviation ?? shelf.label}</span>
+                    <span
+                      className="cover"
+                      data-tone={shelf.tone}
+                      data-variant={variant(e.title)}
+                      aria-hidden="true"
+                    >
+                      {e.abbreviation && <span className="cover-kind">{e.abbreviation}</span>}
                       <span className="cover-title">{coverTitle(e)}</span>
                       <span className="cover-rule" />
                       {e.author && <span className="cover-author">{e.author}</span>}
@@ -99,7 +104,7 @@ export function Library({
                           ? 'Reading now'
                           : [e.author, e.language !== 'en' ? e.language.toUpperCase() : null]
                               .filter(Boolean)
-                              .join(' · ') || shelf.label}
+                              .join(' · ')}
                       </span>
                     </span>
                   </button>
@@ -117,4 +122,11 @@ export function Library({
 function coverTitle(e: Edition) {
   if (e.work_kind === 'scripture' && !e.uploaded) return e.title.replace(/\s*\([^)]*\)\s*$/, '');
   return e.work_title || e.title;
+}
+
+/** A shade for the cover, the same for a title every time. */
+function variant(title: string) {
+  let h = 0;
+  for (const c of title) h = (h * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
+  return h % 4;
 }

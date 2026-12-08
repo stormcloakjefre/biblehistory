@@ -7,7 +7,7 @@ import { DeviceCheck } from './DeviceCheck.tsx';
 import { ExportDialog } from './export/ExportDialog.tsx';
 import { Menu, MenuItem } from './Menu.tsx';
 import { onOpenInReader } from './reader/navigate.ts';
-import { onPanelOpened, setPanel, togglePanel, useReaderPanel } from './reader/panels.ts';
+import { onPanelOpened, setPanel, useReaderPanel } from './reader/panels.ts';
 import { ReaderPane } from './reader/ReaderPane.tsx';
 import { type Mode, Sidebar, STUDY_TOOLS } from './Sidebar.tsx';
 import { SyncBadge } from './SyncBadge.tsx';
@@ -166,15 +166,15 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
           <nav className="tabbar" aria-label="Workspace">
             <button
               type="button"
-              aria-pressed={tab === 'read' && panel === 'library'}
-              onClick={() => (tab === 'read' ? togglePanel('library') : setPanel('library'))}
+              aria-current={tab === 'read' && panel === 'library' ? 'page' : undefined}
+              onClick={() => setPanel('library')}
             >
               <LibraryBig size={20} aria-hidden="true" />
               Library
             </button>
             <button
               type="button"
-              aria-pressed={tab === 'read' && panel === null}
+              aria-current={tab === 'read' && panel === null ? 'page' : undefined}
               onClick={() => {
                 setPanel(null);
                 setTab('read');
@@ -183,14 +183,18 @@ export function Workspace({ onSignOut }: { onSignOut: () => void }) {
               <BookOpen size={20} aria-hidden="true" />
               Read
             </button>
-            <button type="button" aria-pressed={tab === 'write'} onClick={() => setTab('write')}>
+            <button
+              type="button"
+              aria-current={tab === 'write' ? 'page' : undefined}
+              onClick={() => setTab('write')}
+            >
               <PenLine size={20} aria-hidden="true" />
               Write
             </button>
             <button
               type="button"
-              aria-pressed={tab === 'read' && panel === 'marks'}
-              onClick={() => (tab === 'read' ? togglePanel('marks') : setPanel('marks'))}
+              aria-current={tab === 'read' && panel === 'marks' ? 'page' : undefined}
+              onClick={() => setPanel('marks')}
             >
               <Bookmark size={20} aria-hidden="true" />
               Marks

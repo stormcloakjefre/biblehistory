@@ -108,7 +108,7 @@ export function DocumentEditor({
 
   return (
     <article className="editor">
-      <div className="editor-bar">
+      <div className="pane-head editor-bar">
         <button
           type="button"
           className="quiet back"

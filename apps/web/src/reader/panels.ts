@@ -12,15 +12,12 @@ const listeners = new Set<() => void>();
 const openers = new Set<(p: ReaderPanel) => void>();
 
 export function setPanel(next: ReaderPanel | null) {
-  if (next === current) return;
-  current = next;
-  for (const l of listeners) l();
+  if (next !== current) {
+    current = next;
+    for (const l of listeners) l();
+  }
+  // Asking again for the open panel still brings the reader into view.
   if (next) for (const o of openers) o(next);
-}
-
-/** Opens the panel, or closes it if it is already open. */
-export function togglePanel(p: ReaderPanel) {
-  setPanel(current === p ? null : p);
 }
 
 function subscribe(l: () => void) {

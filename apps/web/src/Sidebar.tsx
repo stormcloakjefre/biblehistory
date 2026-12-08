@@ -8,11 +8,10 @@ import {
   MessageCircleQuestion,
   PanelLeftClose,
   PanelLeftOpen,
-  PenLine,
   Upload,
 } from 'lucide-react';
 import { useState } from 'react';
-import { type ReaderPanel, setPanel, togglePanel, useReaderPanel } from './reader/panels.ts';
+import { type ReaderPanel, setPanel, useReaderPanel } from './reader/panels.ts';
 import { SyncBadge } from './SyncBadge.tsx';
 
 export type Mode = 'read' | 'both' | 'write';
@@ -70,6 +69,7 @@ function Item({
       type="button"
       className="side-item"
       aria-current={active ? 'page' : undefined}
+      aria-label={label}
       title={hint}
       onClick={onClick}
     >
@@ -91,7 +91,13 @@ export function Sidebar({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => voi
     setCollapsed(!collapsed);
     localStorage.setItem('rlw:side', collapsed ? 'open' : 'closed');
   };
+  // One place is current: the text, or the tool open in its place. In
+  // Writing only nothing in the reader is showing, so nothing is current.
   const reading = mode !== 'write';
+  const open = (p: ReaderPanel | null) => {
+    setPanel(p);
+    if (!reading) onMode('both');
+  };
   return (
     <nav className="sidebar" aria-label="Workspace" data-collapsed={collapsed || undefined}>
       <div className="side-group">
@@ -100,26 +106,14 @@ export function Sidebar({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => voi
           label="Library"
           hint="Every book in the library, as covers"
           active={reading && panel === 'library'}
-          onClick={() => togglePanel('library')}
+          onClick={() => open('library')}
         />
         <Item
           icon={BookOpen}
           label="Read"
-          hint="The library text"
+          hint="The text you are reading"
           active={reading && panel === null}
-          onClick={() => {
-            setPanel(null);
-            if (mode === 'write') onMode('both');
-          }}
-        />
-        <Item
-          icon={PenLine}
-          label="Write"
-          hint="Your sermons, notes and studies"
-          active={mode !== 'read'}
-          onClick={() => {
-            if (mode === 'read') onMode('both');
-          }}
+          onClick={() => open(null)}
         />
       </div>
       <div className="side-group">
@@ -131,10 +125,16 @@ export function Sidebar({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => voi
             label={t.label}
             hint={t.hint}
             active={reading && panel === t.panel}
-            onClick={() => togglePanel(t.panel)}
+            onClick={() => open(t.panel)}
           />
         ))}
       </div>
+      <figure className="side-epigraph">
+        <blockquote>
+          Study to shew thyself approved unto God, a workman that needeth not to be ashamed.
+        </blockquote>
+        <figcaption>2 Timothy 2:15</figcaption>
+      </figure>
       <div className="side-foot">
         <SyncBadge />
         <button

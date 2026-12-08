@@ -1,5 +1,16 @@
 import { anchorSegments, formatReference, parseReference } from '@rlw/core';
-import { CircleCheck, Download, Ellipsis, Info, ListCollapse, ScanText } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  Download,
+  Ellipsis,
+  Info,
+  ListCollapse,
+  ScanText,
+  Search as SearchIcon,
+  X,
+} from 'lucide-react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -35,7 +46,7 @@ import { onOpenInReader } from './navigate.ts';
 import { PageView } from './PageView.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
 import { setPanel, useReaderPanel } from './panels.ts';
-import { ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
+import { GhostSelect, ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
@@ -106,6 +117,9 @@ export function ReaderPane() {
   /** Counts jumps, so going to the same passage again scrolls and flashes again. */
   const [jump, setJump] = useState(0);
   const [query, setQuery] = useState('');
+  /** On a narrow reader the find field is behind a button. */
+  const [findOpen, setFindOpen] = useState(false);
+  const findInput = useRef<HTMLInputElement>(null);
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
   /** The tool panel showing in place of the text, if any (shared with the sidebar). */
@@ -221,6 +235,10 @@ export function ReaderPane() {
   const books = useMemo(() => (sections ?? []).filter((s) => s.kind === 'book'), [sections]);
   const bookOf = (s: Section | undefined) => (s?.kind === 'chapter' ? s.parent_id : null);
   const currentBook = bookOf(current);
+  const bookName = (() => {
+    const b = books.find((x) => x.id === currentBook);
+    return b?.label ?? b?.title ?? '';
+  })();
   const chapters = useMemo(
     () => readable.filter((s) => currentBook && s.parent_id === currentBook),
     [readable, currentBook],
@@ -247,6 +265,9 @@ export function ReaderPane() {
     !results &&
     !(hasPages && sectionId && (checking || pagesOpen)) &&
     Boolean(content);
+
+  /** Book and chapter controls mean something only while the text is showing. */
+  const navigating = panel === null && !results;
 
   const shownSection = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: textReload loads the section again after a correction
@@ -465,10 +486,12 @@ export function ReaderPane() {
       aria-label="Source reader"
       style={{ '--reader-scale': textSize.scale } as CSSProperties}
     >
-      <div className="reader-bar">
-        <select
-          aria-label="Edition"
+      <div className="pane-head reader-bar" data-find={findOpen || undefined}>
+        <GhostSelect
+          label="Edition"
           className="reader-edition"
+          shown={edition ? (edition.abbreviation ?? edition.title) : 'Choose a book'}
+          title={edition?.title}
           value={editionId ?? ''}
           onChange={(e) => void openEdition(e.target.value)}
         >
@@ -482,19 +505,120 @@ export function ReaderPane() {
               ))}
             </optgroup>
           ))}
-        </select>
+        </GhostSelect>
+        {/* Where you are in the book: only while the text is what is showing. */}
+        {navigating && (
+          <span className="reader-place">
+            <button
+              type="button"
+              className="quiet icon-button"
+              aria-label="Previous section"
+              disabled={at <= 0}
+              onClick={() => goSection(readable[at - 1]?.id)}
+            >
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            {books.length > 0 && currentBook ? (
+              <>
+                <GhostSelect
+                  label="Book"
+                  className="reader-book"
+                  shown={bookName}
+                  value={currentBook}
+                  onChange={(e) =>
+                    goSection(readable.find((s) => s.parent_id === e.target.value)?.id)
+                  }
+                >
+                  {books.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title ?? b.label}
+                    </option>
+                  ))}
+                </GhostSelect>
+                <GhostSelect
+                  label="Chapter"
+                  className="reader-chapter"
+                  shown={current?.label ?? ''}
+                  value={sectionId ?? ''}
+                  onChange={(e) => goSection(e.target.value)}
+                >
+                  {chapters.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </GhostSelect>
+              </>
+            ) : (
+              <GhostSelect
+                label="Section"
+                className="reader-section"
+                shown={(sectionId && names.get(sectionId)?.split(' › ').at(-1)) || ''}
+                value={sectionId ?? ''}
+                onChange={(e) => goSection(e.target.value)}
+              >
+                {readable.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {names.get(s.id)}
+                  </option>
+                ))}
+              </GhostSelect>
+            )}
+            <button
+              type="button"
+              className="quiet icon-button"
+              aria-label="Next section"
+              disabled={at < 0 || at >= readable.length - 1}
+              onClick={() => goSection(readable[at + 1]?.id)}
+            >
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </span>
+        )}
+        {hasPages && navigating && (
+          <button
+            type="button"
+            className="quiet reader-pages"
+            aria-pressed={pagesOpen}
+            onClick={() => {
+              setPagesOpen(!pagesOpen);
+              setChecking(null);
+            }}
+            title="The pages of the original file, with your highlights"
+          >
+            Pages
+          </button>
+        )}
         <search className="reader-find">
           <form onSubmit={submit}>
+            <SearchIcon size={16} aria-hidden="true" />
             <input
+              ref={findInput}
               type="search"
               aria-label="Go to a reference or search"
-              placeholder="Jn 3:5, or search…"
+              placeholder="Go to Jn 3:5, or search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               enterKeyHint="go"
             />
           </form>
         </search>
+        <button
+          type="button"
+          className="quiet icon-button find-toggle"
+          aria-label={findOpen ? 'Close search' : 'Find a passage'}
+          aria-expanded={findOpen}
+          onClick={() => {
+            setFindOpen(!findOpen);
+            if (!findOpen) requestAnimationFrame(() => findInput.current?.focus());
+          }}
+        >
+          {findOpen ? (
+            <X size={18} aria-hidden="true" />
+          ) : (
+            <SearchIcon size={18} aria-hidden="true" />
+          )}
+        </button>
         <span className="reader-tools">
           <TextSizeMenu size={textSize} />
           <Menu
@@ -581,79 +705,6 @@ export function ReaderPane() {
             )}
           </Menu>
         </span>
-      </div>
-      <div className="reader-bar reader-nav">
-        <button
-          type="button"
-          className="quiet"
-          aria-label="Previous section"
-          disabled={at <= 0}
-          onClick={() => goSection(readable[at - 1]?.id)}
-        >
-          ‹
-        </button>
-        {books.length > 0 && currentBook ? (
-          <>
-            <select
-              aria-label="Book"
-              value={currentBook}
-              onChange={(e) => goSection(readable.find((s) => s.parent_id === e.target.value)?.id)}
-            >
-              {books.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title ?? b.label}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Chapter"
-              className="reader-chapter"
-              value={sectionId ?? ''}
-              onChange={(e) => goSection(e.target.value)}
-            >
-              {chapters.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </>
-        ) : (
-          <select
-            aria-label="Section"
-            value={sectionId ?? ''}
-            onChange={(e) => goSection(e.target.value)}
-          >
-            {readable.map((s) => (
-              <option key={s.id} value={s.id}>
-                {names.get(s.id)}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          type="button"
-          className="quiet"
-          aria-label="Next section"
-          disabled={at < 0 || at >= readable.length - 1}
-          onClick={() => goSection(readable[at + 1]?.id)}
-        >
-          ›
-        </button>
-        {hasPages && (
-          <button
-            type="button"
-            className="quiet"
-            aria-pressed={pagesOpen}
-            onClick={() => {
-              setPagesOpen(!pagesOpen);
-              setChecking(null);
-            }}
-            title="The pages of the original file, with your highlights"
-          >
-            Pages
-          </button>
-        )}
       </div>
 
       {offline && (
