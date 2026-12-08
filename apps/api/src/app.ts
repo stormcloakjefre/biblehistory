@@ -181,7 +181,7 @@ export async function buildApp({
 
   registerSync(app, db, requireUser);
   registerRevisions(app, db, requireUser);
-  registerLibrary(app, db, requireUser, embedder);
+  registerLibrary(app, db, requireUser, embedder, config.storageDir ?? null);
   if (embedder && config.indexUploads !== false) {
     const stop = startIndexer(db, embedder, app.log);
     app.addHook('onClose', async () => stop());

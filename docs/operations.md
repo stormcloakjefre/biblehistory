@@ -209,6 +209,11 @@ library links to but does not hold (in copyright, or not yet verified). Refresh
 just that list with `importer links`. Nothing but metadata and a link is
 stored for them.
 
+Where a source has a cover picture (a Gutenberg book that carries a scan of
+its cover, or an Internet Archive scan), the importer keeps it and the
+library shelf shows it; other books keep their drawn covers. Running the
+importer again adds covers to books imported before covers were kept.
+
 Project Gutenberg sometimes answers with a server error (504); the importer
 retries a few times, and running the command again picks up anything left.
 

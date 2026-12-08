@@ -12,6 +12,8 @@ export interface CatalogueEntry {
   /** For a scanned book (archive-pdf): where its text is and how chapters are marked. */
   pdf?: { textFrom: number; textTo: number; chapter: string; titles: string[] };
   sourceUrl: string;
+  /** The source's own cover picture, if it has one (shown on the library shelf). */
+  coverUrl?: string;
   /** A file inside the zip that holds the terms, or a separate page to snapshot. */
   terms: { inZip: string } | { url: string };
   work: {
@@ -826,6 +828,8 @@ const archive = (
   key: `ia-${key}`,
   format: 'archive-pdf',
   sourceUrl: `https://archive.org/download/${id}/${id}.pdf`,
+  // The Archive's picture of the item: the scan's first page, its cover.
+  coverUrl: `https://archive.org/services/img/${id}`,
   terms: { url: `https://archive.org/details/${id}` },
   pdf,
   work: { title: w.title, kind: 'theology', originalLanguage: 'en', dateDisplay: w.date },
