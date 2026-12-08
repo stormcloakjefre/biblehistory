@@ -8,8 +8,12 @@
  */
 export interface CatalogueEntry {
   key: string;
-  format: 'usfm-zip' | 'thml' | 'gutenberg-html';
+  format: 'usfm-zip' | 'thml' | 'gutenberg-html' | 'archive-pdf';
+  /** For a scanned book (archive-pdf): where its text is and how chapters are marked. */
+  pdf?: { textFrom: number; textTo: number; chapter: string; titles: string[] };
   sourceUrl: string;
+  /** The source's own cover picture, if it has one (shown on the library shelf). */
+  coverUrl?: string;
   /** A file inside the zip that holds the terms, or a separate page to snapshot. */
   terms: { inZip: string } | { url: string };
   work: {
@@ -46,6 +50,10 @@ export interface CatalogueEntry {
   ownerPrivate?: boolean;
 }
 
+const ROMAN =
+  'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI XXII XXIII'.split(
+    ' ',
+  );
 const ebible = (id: string) => `https://ebible.org/Scriptures/${id}_usfm.zip`;
 const scripture = (title: string, lang: string) => ({
   title,
@@ -803,5 +811,158 @@ export const WAVE_THREE: CatalogueEntry[] = [
   }),
 ];
 CATALOGUE.push(...WAVE_THREE);
+
+/**
+ * Wave four: early Pentecostal and healing books, scanned by the Internet
+ * Archive from library copies. Same rule as wave three: first published
+ * before 1931, and the author died before 1956. The scan's text layer is
+ * read like an uploaded PDF; chapter titles are checked by hand against the
+ * page images. The Archive's page for the item is kept as the terms snapshot.
+ */
+const archive = (
+  id: string,
+  key: string,
+  w: { title: string; date: string; author: string; died: number; abbr: string; edition: string },
+  pdf: NonNullable<CatalogueEntry['pdf']>,
+): CatalogueEntry => ({
+  key: `ia-${key}`,
+  format: 'archive-pdf',
+  sourceUrl: `https://archive.org/download/${id}/${id}.pdf`,
+  // The Archive's picture of the item: the scan's first page, its cover.
+  coverUrl: `https://archive.org/services/img/${id}`,
+  terms: { url: `https://archive.org/details/${id}` },
+  pdf,
+  work: { title: w.title, kind: 'theology', originalLanguage: 'en', dateDisplay: w.date },
+  edition: {
+    title: `${w.author}: ${w.title}`,
+    abbreviation: w.abbr,
+    language: 'en',
+    ftsConfig: 'english',
+    publisher: 'Internet Archive',
+    editionStatement: `${w.edition}; scan archive.org/details/${id}`,
+  },
+  rights: {
+    status: 'public_domain',
+    licenseName: 'Public domain',
+    basis: `First published ${w.date}; ${w.author} died ${w.died}. Public domain in the US and in life-plus-70 countries.`,
+    attribution: `Scanned by the Internet Archive (archive.org/details/${id}).`,
+    note: 'Text from the scan’s text recognition: expect occasional misread words.',
+  },
+});
+
+const WAVE_FOUR: CatalogueEntry[] = [
+  archive(
+    'everincreasingfa00wigg_0',
+    'wigglesworth-faith',
+    {
+      title: 'Ever-Increasing Faith',
+      date: '1924',
+      author: 'Smith Wigglesworth',
+      died: 1947,
+      abbr: 'Ever-Increasing Faith',
+      edition: 'First edition, South Pasadena, 1924 (Library of Congress copy)',
+    },
+    {
+      textFrom: 10,
+      textTo: 162,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'Have Faith in God',
+        'Deliverance to the Captives',
+        'The Power of the Name',
+        'Wilt Thou Be Made Whole?',
+        'I Am the Lord That Healeth Thee',
+        'Himself Took Our Infirmities',
+        'Our Risen Christ',
+        'Righteousness',
+        '“The Words of This Life”',
+        'Life in the Spirit',
+        'What It Means to Be Full of the Spirit',
+        'The Bible Evidence of the Baptism of the Holy Ghost',
+        'Concerning Spiritual Gifts',
+        'The Word of Knowledge, and Faith',
+        'Gifts of Healings, and Miracles',
+        'The Gift of Prophecy',
+        'The Discerning of Spirits',
+        'The Gift of Tongues',
+      ].map((t, i) => `${ROMAN[i]}. ${t}`),
+    },
+  ),
+  archive(
+    'gospelofhealing0000absi',
+    'simpson-healing',
+    {
+      title: 'The Gospel of Healing',
+      date: '1885 (revised edition 1915)',
+      author: 'A. B. Simpson',
+      died: 1919,
+      abbr: 'Gospel of Healing',
+      edition: 'Revised edition, copyright 1915 (Christian Publications reprint)',
+    },
+    {
+      textFrom: 6,
+      textTo: 193,
+      chapter: '^[CG]HAPTER',
+      titles: [
+        'The Scriptural Foundation',
+        'Principles of Divine Healing',
+        'Popular Objections',
+        'Practical Directions',
+        'Scripture Testimonies',
+        'Personal Testimony',
+        'Testimony of the Work',
+      ].map((t, i) => `${ROMAN[i]}. ${t}`),
+    },
+  ),
+  archive(
+    'thisisthatperson00mcphrich',
+    'mcpherson-this-is-that',
+    {
+      title: 'This Is That: Personal Experiences, Sermons and Writings',
+      date: '1919',
+      author: 'Aimee Semple McPherson',
+      died: 1944,
+      abbr: 'This Is That',
+      edition: 'Bridal Call Publishing House, Los Angeles, c1921 (University of California copy)',
+    },
+    {
+      textFrom: 18,
+      textTo: 728,
+      chapter: '^(CHAPT[EO]?[RE]?\\b|Part ?[I1l]{1,3}V?\\b|Parti\\b)',
+      titles: [
+        'Part I. Personal Testimony',
+        ...[
+          'My Mother',
+          'The Baby',
+          'Childhood Days',
+          'Girlhood',
+          'Salvation and the Baptism of the Holy Spirit',
+          'Calling into the Vineyard, and Marriage',
+          'Early Ministry: My Broken Ankle Healed',
+          'Call to Foreign Fields',
+          'The Death of My Husband',
+          'Nineveh to Tarshish, and Return',
+          'Getting Back',
+          'Revival Fires Fall',
+          'Called to Dwell in Tents',
+          'The Bridal Call',
+          'Call to Long Branch, N. J.',
+          'Second Southern Campaign and Gospel Auto Work',
+          'Meetings in Virginia and Gospel Auto News',
+          'Nation Wide Camp, Philadelphia',
+          'Meetings from Mass. to New York',
+          'The Trans-Continental Gospel Tour',
+          'Mighty Downpour at Los Angeles',
+          '“The House That God Built”',
+          'Los Angeles to San Francisco',
+        ].map((t, i) => `${ROMAN[i]}. ${t}`),
+        'Part II. Testimony of Those Touched by God in Our Meetings',
+        'Part III. Some Sermons and Writings',
+        'Part IV. Visions, Prophecies, Messages',
+      ],
+    },
+  ),
+];
+CATALOGUE.push(...WAVE_FOUR);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);

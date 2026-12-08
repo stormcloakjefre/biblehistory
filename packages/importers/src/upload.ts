@@ -201,7 +201,22 @@ const PAGES_PER_PART = 20;
 /** Text layers this short across the whole file mean a scan with no text. */
 const MIN_CHARS_PER_PAGE = 20;
 
-export async function parsePdf(bytes: Uint8Array): Promise<ParsedUpload> {
+/** For scanned books in the catalogue: where the text starts, and how chapters are marked. */
+export interface PdfBookOptions {
+  /** Pages before this index (cover, library stamps, scanner noise) are left out. */
+  textFrom?: number;
+  /** Pages from this index on (back cover, scanner noise) are left out. */
+  textTo?: number;
+  /** A line that starts a chapter, e.g. /^CHAPTER\b/. A chapter can start mid-page. */
+  chapter?: RegExp;
+  /**
+   * The chapters' titles in order, checked by hand against the scan (text
+   * recognition misreads headings). Their number must match what `chapter` finds.
+   */
+  titles?: string[];
+}
+
+export async function parsePdf(bytes: Uint8Array, book?: PdfBookOptions): Promise<ParsedUpload> {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
@@ -253,7 +268,7 @@ export async function parsePdf(bytes: Uint8Array): Promise<ParsedUpload> {
     const info = (await doc.getMetadata().catch(() => null))?.info as
       | { Title?: string; Author?: string }
       | undefined;
-    const parsed = buildPdfEdition(pages, pageLabels, outline);
+    const parsed = buildPdfEdition(pages, pageLabels, outline, book);
     return {
       ...parsed,
       title: info?.Title?.trim() || null,
@@ -346,30 +361,66 @@ export function buildPdfEdition(
   pages: PdfPage[],
   pageLabels: string[],
   outline: { title: string; page: number }[],
+  book: PdfBookOptions = {},
 ): ImportedEdition {
+  const from = book.textFrom ?? 0;
+  const to = book.textTo ?? pages.length;
+  if (from > 0 || to < pages.length)
+    pages = pages.map((p, i) => (i < from || i >= to ? { ...p, lines: [] } : p));
   // Running headers and footers: the same line shape near the top or bottom
   // of many pages. Bare page numbers there go too.
   // Only a page's first and last line (or the two outermost, for a bare page
   // number beside a header), and only short ones: a running header is a line,
   // never a paragraph.
   const edgeCounts = new Map<string, number>();
+  /** A short line led or ended by a number: a running head with its page number. */
+  const numbered = (s: string) => s.length <= 60 && /^#( |$)| #$/.test(s);
   const isEdge = (l: Line, p: PdfPage) => {
     const i = p.lines.indexOf(l);
     const last = p.lines.length - 1;
     const outermost =
-      i === 0 || i === last || ((i === 1 || i === last - 1) && PAGE_NUMBER.test(l.text));
-    return outermost && l.text.length <= 100 && (l.y < p.height * 0.1 || l.y > p.height * 0.9);
+      i === 0 ||
+      i === last ||
+      ((i === 1 || i === last - 1) && (PAGE_NUMBER.test(l.text) || numbered(shape(l.text))));
+    return outermost && l.text.length <= 100;
   };
+  // In the top or bottom tenth of the page; a scan's margins can push a
+  // running head further in, so one that carries a page number may be anywhere.
+  const inBand = (l: Line, p: PdfPage) => l.y < p.height * 0.1 || l.y > p.height * 0.9;
   for (const p of pages) {
     const seen = new Set<string>();
-    for (const l of p.lines) if (isEdge(l, p)) seen.add(shape(l.text));
+    for (const l of p.lines)
+      if (isEdge(l, p) && (inBand(l, p) || numbered(shape(l.text)))) seen.add(shape(l.text));
     for (const s of seen) edgeCounts.set(s, (edgeCounts.get(s) ?? 0) + 1);
   }
+  // A running head with its page number changes with each chapter, so a few
+  // pages sharing it is enough; one without must be on many pages.
   const repeated = (s: string) =>
-    pages.length >= 3 && (edgeCounts.get(s) ?? 0) >= Math.max(3, pages.length * 0.3);
-  const body = pages.map((p) =>
-    p.lines.filter((l) => !(isEdge(l, p) && (repeated(shape(l.text)) || PAGE_NUMBER.test(l.text)))),
+    pages.length >= 3 &&
+    (edgeCounts.get(s) ?? 0) >= (numbered(s) ? 3 : Math.max(3, pages.length * 0.3));
+  const header = (l: Line, p: PdfPage) => {
+    if (!isEdge(l, p)) return false;
+    const s = shape(l.text);
+    if (inBand(l, p)) return repeated(s) || PAGE_NUMBER.test(l.text);
+    return numbered(s) && repeated(s);
+  };
+  const body = pages.map((p) => p.lines.filter((l) => !header(l, p)));
+  const marks = book.chapter ? chapterStarts(body, book.chapter) : [];
+  if (book.titles && book.titles.length !== marks.length)
+    throw new UploadError(
+      `Expected ${book.titles.length} chapters, found ${marks.length}: ${marks.map((m) => m.title).join(' / ')}`,
+    );
+  if (marks.length > 0)
+    outline = [
+      ...(marks[0]?.page === 0 && marks[0].line === 0 ? [] : [{ title: 'Front matter', page: 0 }]),
+      ...marks.map((m, i) => ({ title: book.titles?.[i] ?? m.title, page: m.page })),
+    ];
+  /** Section index where a chapter mark sits: `${page}:${line}`. */
+  const markAt = new Map(
+    marks.map((m, i) => [`${m.page}:${m.line}`, i + outline.length - marks.length]),
   );
+  /** The chapter's title line, just after its mark: a heading of its own. */
+  const titleAt = new Set(marks.filter((m) => m.titled).map((m) => `${m.page}:${m.line + 1}`));
 
   const bodySize = median(body.flat().map((l) => l.size)) || 10;
   const out = empty();
@@ -434,7 +485,7 @@ export function buildPdfEdition(
   const ENDS_SENTENCE = /[.!?:"”’)\]]$/;
 
   for (const [pi, lines] of body.entries()) {
-    const nextSection = sectionAt(pi);
+    const nextSection = marks.length > 0 ? section : sectionAt(pi);
     if (nextSection !== section) {
       flush();
       section = nextSection;
@@ -448,7 +499,16 @@ export function buildPdfEdition(
     const leftEdge = Math.min(...lines.map((l) => l.x));
     const rightEdge = Math.max(...lines.map((l) => l.right));
     for (const [li, l] of lines.entries()) {
-      const heading = l.size >= bodySize * 1.25 && l.text.length < 150;
+      const mark = markAt.get(`${pi}:${li}`);
+      if (mark !== undefined) {
+        flush();
+        section = `s${mark}`;
+        count = 0;
+      }
+      const heading =
+        mark !== undefined ||
+        titleAt.has(`${pi}:${li}`) ||
+        (l.size >= bodySize * 1.25 && l.text.length < 150);
       const lineKind: ImportedPassage['kind'] = heading ? 'heading' : 'paragraph';
       const p = prev as Line | null;
       let newPara = acc === null || lineKind !== kind;
@@ -482,7 +542,8 @@ export function buildPdfEdition(
         a.conf += l.conf * line.length;
         a.confChars += line.length;
       }
-      if (/\p{L}-$/u.test(a.text) && /^\p{Ll}/u.test(line)) {
+      // Scans mark a broken word with "¬" or a soft hyphen as well as "-".
+      if (/\p{L}[-¬\u00ad]$/u.test(a.text) && /^\p{Ll}/u.test(line)) {
         a.text = a.text.slice(0, -1); // a word broken at the line's end, joined back
         const last = a.boxes.at(-1);
         if (last) last.end = Math.min(last.end, codePointLength(a.text));
@@ -510,6 +571,31 @@ export function buildPdfEdition(
   const used = new Set(out.passages.map((p) => p.sectionKey));
   out.sections = out.sections.filter((s) => used.has(s.key));
   if (out.passages.length === 0) throw new UploadError('No text was found in this PDF.');
+  return out;
+}
+
+/** Chapters of a scanned book: each line matching `marker`, titled by the line after it. */
+function chapterStarts(
+  body: Line[][],
+  marker: RegExp,
+): { title: string; page: number; line: number; titled: boolean }[] {
+  const out: { title: string; page: number; line: number; titled: boolean }[] = [];
+  for (const [page, lines] of body.entries())
+    for (const [line, l] of lines.entries()) {
+      if (!marker.test(l.text) || l.text.length > 40) continue;
+      const next = lines[line + 1]?.text ?? '';
+      const titled = /^[^a-z]{3,80}$/.test(next);
+      const title = titled ? `${l.text} ${next}` : l.text;
+      out.push({
+        title: title
+          .replace(/[.,]+$/, '')
+          .replace(/\s+/g, ' ')
+          .trim(),
+        page,
+        line,
+        titled,
+      });
+    }
   return out;
 }
 

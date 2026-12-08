@@ -46,6 +46,7 @@ import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
 import { PageView } from './PageView.tsx';
 import { type PaintedHighlight, PassageText } from './PassageText.tsx';
+import { firstShown, usePaging, useReadingMode } from './paging.ts';
 import { setPanel, useReaderPanel } from './panels.ts';
 import { GhostSelect, ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
@@ -123,6 +124,10 @@ export function ReaderPane() {
   const findInput = useRef<HTMLInputElement>(null);
   const [results, setResults] = useState<SearchState | null>(null);
   const [textRoot, setTextRoot] = useState<HTMLDivElement | null>(null);
+  /** Which section the text in `content` belongs to (it lags a render behind a move). */
+  const [loaded, setLoaded] = useState<string | null>(null);
+  /** The text's own box inside the frame: what turns, in page mode. */
+  const [flow, setFlow] = useState<HTMLDivElement | null>(null);
   /** The tool panel showing in place of the text, if any (shared with the sidebar). */
   const panel = useReaderPanel();
   /** Ask (4.2) is kept mounted once used, so a conversation survives a look at its evidence. */
@@ -271,6 +276,22 @@ export function ReaderPane() {
   /** Book and chapter controls mean something only while the text is showing. */
   const navigating = panel === null && !results;
 
+  /** Pages (the default) or scrolling, chosen in the text size menu. */
+  const reading = useReadingMode();
+  const paged = reading.mode === 'pages' && showingText;
+  /** Turning past either end goes to the next or previous section (set below). */
+  const edges = useRef({ next: () => {}, prev: () => {} });
+  const paging = usePaging({
+    enabled: paged,
+    outer: textRoot,
+    flow,
+    contentKey: `${editionId}:${sectionId}`,
+    ready: Boolean(content) && loaded === `${editionId}:${sectionId}`,
+    onPastEnd: useCallback(() => edges.current.next(), []),
+    onBeforeStart: useCallback(() => edges.current.prev(), []),
+  });
+  const reveal = paging.reveal;
+
   const shownSection = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: textReload loads the section again after a correction
   useEffect(() => {
@@ -283,7 +304,11 @@ export function ReaderPane() {
     setError(null);
     // A reply for a section no longer shown is dropped.
     source.passages(editionId, sectionId).then(
-      (c) => alive && setContent(c),
+      (c) => {
+        if (!alive) return;
+        setContent(c);
+        setLoaded(key);
+      },
       (e) => alive && setError(errorText(e)),
     );
     return () => {
@@ -301,7 +326,8 @@ export function ReaderPane() {
       const el = document.querySelector<HTMLElement>(
         `.reader-text [data-key="${t}"], .reader-text [data-passage-id="${t}"]`,
       );
-      el?.scrollIntoView({ block: 'center' });
+      if (paged) reveal(el);
+      else el?.scrollIntoView({ block: 'center' });
       if (jump && el) {
         el.classList.remove('flash');
         void el.offsetWidth; // restart the animation
@@ -313,22 +339,21 @@ export function ReaderPane() {
     restored.current = sectionId;
     void store.study.position(editionId).then((p) => {
       if (!p || p.section_id !== sectionId) return;
-      document
-        .querySelector(`.reader-text [data-passage-id="${CSS.escape(p.passage_id)}"]`)
-        ?.scrollIntoView({ block: 'start' });
+      const el = document.querySelector(
+        `.reader-text [data-passage-id="${CSS.escape(p.passage_id)}"]`,
+      );
+      if (paged) reveal(el);
+      else el?.scrollIntoView({ block: 'start' });
     });
-  }, [content, target, jump, editionId, sectionId, store]);
+  }, [content, target, jump, editionId, sectionId, store, paged, reveal]);
 
   // Remember the first passage in view, a moment after scrolling stops.
   useEffect(() => {
-    if (!textRoot || !content || !editionId || !sectionId) return;
+    const box = paged ? flow : textRoot;
+    if (!box || !content || !editionId || !sectionId) return;
     let timer: number | undefined;
     const save = () => {
-      const top = textRoot.getBoundingClientRect().top;
-      const first = [...textRoot.querySelectorAll<HTMLElement>('[data-passage-id]')].find(
-        (el) => el.getBoundingClientRect().bottom > top + 8,
-      );
-      const passageId = first?.dataset.passageId;
+      const passageId = firstShown(box, paged)?.dataset.passageId;
       if (passageId)
         void store.study.savePosition({
           edition_id: editionId,
@@ -341,12 +366,12 @@ export function ReaderPane() {
       window.clearTimeout(timer);
       timer = window.setTimeout(save, 1200);
     };
-    textRoot.addEventListener('scroll', onScroll, { passive: true });
+    box.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.clearTimeout(timer);
-      textRoot.removeEventListener('scroll', onScroll);
+      box.removeEventListener('scroll', onScroll);
     };
-  }, [textRoot, content, editionId, sectionId, store]);
+  }, [textRoot, flow, paged, content, editionId, sectionId, store]);
 
   const go = (next: Place, passageKey: string | null = null) => {
     if (panel !== 'ask') setPanel(null);
@@ -356,11 +381,19 @@ export function ReaderPane() {
     setTarget(passageKey);
     if (passageKey) setJump((n) => n + 1);
     localStorage.setItem(PLACE, JSON.stringify(merged));
-    if (!passageKey) document.querySelector('.reader-text')?.scrollTo({ top: 0 });
+    if (!passageKey && !paged) document.querySelector('.reader-text')?.scrollTo({ top: 0 });
   };
   const goSection = (id: string | undefined) => {
     setNotice(null);
     if (editionId && id) go({ section: { [editionId]: id } });
+  };
+  edges.current = {
+    next: () => {
+      if (at >= 0 && at < readable.length - 1) goSection(readable[at + 1]?.id);
+    },
+    prev: () => {
+      if (at > 0) goSection(readable[at - 1]?.id);
+    },
   };
 
   /**
@@ -446,6 +479,7 @@ export function ReaderPane() {
     const sel = document.getSelection();
     if (sel && !sel.isCollapsed) return;
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-highlight], [data-bookmark]');
+    if (!el && paged && !(e.target as HTMLElement).closest('a, button')) paging.tap(e);
     if (!el || !textRoot) return;
     const id = el.dataset.highlight ?? el.dataset.bookmark;
     if (!id) return;
@@ -622,7 +656,7 @@ export function ReaderPane() {
           )}
         </button>
         <span className="reader-tools">
-          <TextSizeMenu size={textSize} />
+          <TextSizeMenu size={textSize} reading={reading} />
           <Menu
             label="More for this edition"
             buttonClassName="quiet icon-button"
@@ -720,7 +754,13 @@ export function ReaderPane() {
         </p>
       )}
 
-      {showingText && <ReadingProgress root={textRoot} key={`${editionId}:${sectionId}`} />}
+      {showingText && (
+        <ReadingProgress
+          root={paged ? flow : textRoot}
+          across={paged}
+          key={`${editionId}:${sectionId}:${reading.mode}`}
+        />
+      )}
       {askUsed && (
         <div className="ask-wrap" hidden={panel !== 'ask'}>
           <Ask
@@ -807,56 +847,62 @@ export function ReaderPane() {
       ) : (
         // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: highlights are reached by keyboard through the Marks list
         <div
-          className="reader-text"
+          className={paged ? 'reader-text paged' : 'reader-text'}
           lang={edition?.language}
           ref={setTextRoot}
           onClick={onTextClick}
         >
-          {error && <p className="muted">{error}</p>}
-          {editions?.length === 0 && (
-            <p className="muted">
-              The library is empty. Import texts with the importer (see docs/operations.md).
-            </p>
-          )}
-          {content?.passages.some((p) => p.text_status === 'ocr_unreviewed') && (
-            <p className="reader-notice ocr-notice" role="note">
-              This text was read from a scan by text recognition and has not been checked. Uncertain
-              passages are underlined; check quotations against the page
-              {hasPages ? ' (Check text shows each passage beside its page)' : ''}.
-            </p>
-          )}
-          {current && edition && (
-            <header className="reader-title">
-              <p className="reader-eyebrow">
-                {edition.abbreviation ?? edition.title}
-                {currentBook && books.length > 0 && (
-                  <>
-                    {' · '}
-                    {(() => {
-                      const b = books.find((x) => x.id === currentBook);
-                      return b?.title ?? b?.label;
-                    })()}
-                  </>
-                )}
+          <div ref={setFlow} className={paged ? 'page-flow' : 'text-flow'}>
+            {error && <p className="muted">{error}</p>}
+            {editions?.length === 0 && (
+              <p className="muted">
+                The library is empty. Import texts with the importer (see docs/operations.md).
               </p>
-              <h1>{titleOf(current)}</h1>
-              <p className="reader-where">
-                {chapters.length > 0
-                  ? `Chapter ${chapters.indexOf(current) + 1} of ${chapters.length}`
-                  : readable.length > 1
-                    ? `Section ${at + 1} of ${readable.length}`
-                    : null}
+            )}
+            {content?.passages.some((p) => p.text_status === 'ocr_unreviewed') && (
+              <p className="reader-notice ocr-notice" role="note">
+                This text was read from a scan by text recognition and has not been checked.
+                Uncertain passages are underlined; check quotations against the page
+                {hasPages ? ' (Check text shows each passage beside its page)' : ''}.
               </p>
-            </header>
-          )}
-          {content && edition && (
-            <Passages
-              {...content}
-              target={target}
-              highlights={painted.highlights}
-              bookmarks={painted.bookmarks}
-            />
-          )}
+            )}
+            {current && edition && (
+              <header className="reader-title">
+                <p className="reader-eyebrow">
+                  {edition.abbreviation ?? edition.title}
+                  {currentBook && books.length > 0 && (
+                    <>
+                      {' · '}
+                      {(() => {
+                        const b = books.find((x) => x.id === currentBook);
+                        return b?.title ?? b?.label;
+                      })()}
+                    </>
+                  )}
+                </p>
+                <h1>{titleOf(current)}</h1>
+                <p className="reader-where">
+                  {chapters.length > 0
+                    ? `Chapter ${chapters.indexOf(current) + 1} of ${chapters.length}`
+                    : readable.length > 1
+                      ? `Section ${at + 1} of ${readable.length}`
+                      : null}
+                </p>
+              </header>
+            )}
+            {content && edition && (
+              <Passages
+                {...content}
+                target={target}
+                highlights={painted.highlights}
+                bookmarks={painted.bookmarks}
+              />
+            )}
+            {content && editionId && sectionId && (
+              <CitedHere editionId={editionId} sectionId={sectionId} />
+            )}
+            {edition && <Credit edition={edition} />}
+          </div>
           {editingMark && editing && (
             <MarkEditor mark={editingMark} top={editing.top} onClose={() => setEditing(null)} />
           )}
@@ -870,10 +916,31 @@ export function ReaderPane() {
               sectionName={names.get(current?.id ?? '') ?? current?.label ?? current?.title ?? ''}
             />
           )}
-          {content && editionId && sectionId && (
-            <CitedHere editionId={editionId} sectionId={sectionId} />
+          {paged && content && (
+            <nav className="page-turn" aria-label="Pages">
+              <button
+                type="button"
+                className="quiet icon-button"
+                aria-label={paging.page > 0 ? 'Previous page' : 'Previous section'}
+                disabled={paging.page === 0 && at <= 0}
+                onClick={paging.prev}
+              >
+                ‹
+              </button>
+              <span className="page-count" aria-live="polite">
+                Page {paging.page + 1} of {paging.count}
+              </span>
+              <button
+                type="button"
+                className="quiet icon-button"
+                aria-label={paging.page < paging.count - 1 ? 'Next page' : 'Next section'}
+                disabled={paging.page >= paging.count - 1 && (at < 0 || at >= readable.length - 1)}
+                onClick={paging.next}
+              >
+                ›
+              </button>
+            </nav>
           )}
-          {edition && <Credit edition={edition} />}
         </div>
       )}
     </section>

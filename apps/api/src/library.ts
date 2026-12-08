@@ -4,6 +4,7 @@
  *
  *   GET /api/library/editions
  *   GET /api/library/editions/:id/sections
+ *   GET /api/library/editions/:id/cover                  the source's cover picture, if kept
  *   GET /api/library/editions/:id/sections/:sectionId/passages
  *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
  *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
@@ -12,6 +13,8 @@
  *   GET /api/library/package-versions?ids=a,b             current package version of downloaded editions
  *   GET /api/library/manifest?ids=a,b                     content hashes of editions, for an export's manifest
  */
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
 import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -26,6 +29,8 @@ export function registerLibrary(
   requireUser: Guard,
   /** Semantic search (4.1); without it, search is by words only. */
   embedder: Embedder | null = null,
+  /** Where stored files live; without it, covers are not served. */
+  storageDir: string | null = null,
 ) {
   const uid = (req: FastifyRequest) => req.userId as string;
 
@@ -37,13 +42,35 @@ export function registerLibrary(
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
                  e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,
-                 w.title as work_title, w.kind as work_kind
+                 w.title as work_title, w.kind as work_kind,
+                 exists (select 1 from library.source_file c
+                          where c.edition_id = e.id and c.role = 'cover') as has_cover
             from library.edition e join library.work w on w.id = e.work_id
            where e.status = 'ready'
            order by w.kind = 'scripture' desc, e.language = 'en' desc, e.title`.execute(tx)
       ).rows,
     })),
   );
+
+  app.get('/api/library/editions/:id/cover', { preHandler: requireUser }, async (req, reply) => {
+    const { id } = z.object({ id: z.uuid() }).parse(req.params);
+    if (!storageDir) return reply.code(404).send({ error: 'not_found' });
+    const file = await withUser(db, uid(req), async (tx) => {
+      const { rows } = await sql<{ storage_key: string; media_type: string }>`
+        select storage_key, media_type from library.source_file
+         where edition_id = ${id} and role = 'cover'
+         order by created_at limit 1`.execute(tx);
+      return rows[0];
+    });
+    if (!file) return reply.code(404).send({ error: 'not_found' });
+    const bytes = await readFile(join(storageDir, file.storage_key)).catch(() => null);
+    if (!bytes) return reply.code(404).send({ error: 'not_found' });
+    // Stored files never change: a cover can be kept as long as the browser likes.
+    return reply
+      .header('content-type', file.media_type)
+      .header('cache-control', 'private, max-age=31536000, immutable')
+      .send(bytes);
+  });
 
   app.get('/api/library/editions/:id/sections', { preHandler: requireUser }, async (req, reply) => {
     const id = z.uuid().parse((req.params as { id: string }).id);

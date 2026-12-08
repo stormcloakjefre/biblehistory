@@ -78,3 +78,14 @@ describe('Gutenberg title pages', () => {
     ]);
   });
 });
+
+describe('Gutenberg covers', () => {
+  it("takes the book's own scanned cover, not the generated one", async () => {
+    const { gutenbergCover } = await import('./fetch.ts');
+    const base = 'https://www.gutenberg.org/cache/epub/31263/pg31263-images.html';
+    expect(
+      gutenbergCover('<p><img alt="Front Cover" src="images/cover.jpg" width="399"></p>', base),
+    ).toBe('https://www.gutenberg.org/cache/epub/31263/images/cover.jpg');
+    expect(gutenbergCover('<img alt="A figure" src="images/fig1.jpg">', base)).toBeUndefined();
+  });
+});

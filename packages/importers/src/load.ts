@@ -56,8 +56,11 @@ export async function loadEdition(
     ).rows[0];
     if (existing) {
       await client.query('rollback');
-      if (existing.sha256?.equals(original.sha256))
+      if (existing.sha256?.equals(original.sha256)) {
+        // Editions imported before covers were kept get theirs now.
+        await addCover(client, existing.id, fetched.cover, storageDir);
         return { status: 'unchanged', editionId: existing.id };
+      }
       throw new Error(
         `${entry.key}: the source has changed since it was imported. Re-importing changed text needs anchor reconciliation (architecture §4.4), which is not built yet.`,
       );
@@ -137,6 +140,7 @@ export async function loadEdition(
       ).rows[0]?.id as string;
     const originalId = await fileId('original', original, fetched.original);
     const termsId = await fileId('terms_snapshot', terms, fetched.terms);
+    await addCover(client, editionId, fetched.cover, storageDir);
     await client.query('update library.edition set terms_file_id = $2 where id = $1', [
       editionId,
       termsId,
@@ -152,8 +156,8 @@ export async function loadEdition(
     if (ed.pages.length > 0) {
       await client.query(
         `insert into library.page (edition_id, page_index, page_label, source_file_id, text_origin)
-         select $1, i - 1, label, $3, 'born_digital' from unnest($2::text[]) with ordinality as t(label, i)`,
-        [editionId, ed.pages, originalId],
+         select $1, i - 1, label, $3, $4 from unnest($2::text[]) with ordinality as t(label, i)`,
+        [editionId, ed.pages, originalId, entry.format === 'archive-pdf' ? 'ocr' : 'born_digital'],
       );
     }
 
@@ -228,4 +232,21 @@ export async function loadEdition(
     await client.query('rollback').catch(() => {});
     throw err;
   }
+}
+
+/** Keeps the source's cover picture with the edition (once; it never changes). */
+async function addCover(
+  client: pg.Client | pg.PoolClient,
+  editionId: string,
+  cover: Fetched['cover'],
+  storageDir: string,
+) {
+  if (!cover) return;
+  const s = await store(storageDir, cover.bytes);
+  await client.query(
+    `insert into library.source_file (edition_id, role, sha256, storage_key, media_type, byte_size, original_filename)
+     select $1, 'cover', $2, $3, $4, $5, $6
+      where not exists (select 1 from library.source_file where edition_id = $1 and role = 'cover')`,
+    [editionId, s.sha256, s.storageKey, cover.mediaType, s.byteSize, cover.filename],
+  );
 }
