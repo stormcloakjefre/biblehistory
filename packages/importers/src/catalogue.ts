@@ -51,7 +51,7 @@ export interface CatalogueEntry {
 }
 
 const ROMAN =
-  'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI XXII XXIII'.split(
+  'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI XXII XXIII XXIV XXV XXVI'.split(
     ' ',
   );
 const ebible = (id: string) => `https://ebible.org/Scriptures/${id}_usfm.zip`;
@@ -489,19 +489,25 @@ const pg = (
   key: string,
   w: {
     title: string;
-    kind: 'commentary' | 'theology';
+    kind: 'commentary' | 'theology' | 'patristic';
     date: string;
     author: string;
     died: number;
     abbr: string;
     editor?: string;
+    lang?: string;
   },
 ): CatalogueEntry => ({
   key: `pg-${key}`,
   format: 'gutenberg-html',
   sourceUrl: `https://www.gutenberg.org/cache/epub/${id}/pg${id}-images.html`,
   terms: { url: PG_LICENCE },
-  work: { title: w.title, kind: w.kind, originalLanguage: 'en', dateDisplay: w.date },
+  work: {
+    title: w.title,
+    kind: w.kind,
+    originalLanguage: w.lang ?? 'en',
+    dateDisplay: w.date,
+  },
   edition: {
     title: `${w.author}: ${w.title}`,
     abbreviation: w.abbr,
@@ -1079,8 +1085,326 @@ const WAVE_FIVE: CatalogueEntry[] = [
   fathers('npnf2', 12, 'Leo the Great, Gregory the Great (Part I)', 'la'),
   fathers('npnf2', 13, 'Gregory the Great (Part II), Ephraim Syrus, Aphrahat', 'la'),
   fathers('npnf2', 14, 'The Seven Ecumenical Councils', 'grc'),
+  ...(
+    [
+      [1, 'Apostolic Christianity, A.D. 1–100'],
+      [2, 'Ante-Nicene Christianity, A.D. 100–325'],
+      [3, 'Nicene and Post-Nicene Christianity, A.D. 311–600'],
+    ] as const
+  ).map(([vol, period]) =>
+    ccel('schaff', `hcc${vol}`, {
+      title: `History of the Christian Church, Volume ${vol}: ${period}`,
+      kind: 'theology',
+      date: '1882–1910',
+      author: 'Philip Schaff',
+      abbr: `Schaff HCC ${vol}`,
+    }),
+  ),
 ];
 
 CATALOGUE.push(...WAVE_FIVE);
+
+/**
+ * Wave six: early church writings from Project Gutenberg, mostly volumes of
+ * the Ante-Nicene Christian Library (Edinburgh, 1867–1872) and other
+ * translations published before 1931 by translators who died before 1956.
+ * Unlike the CCEL volumes these are shared with every account.
+ */
+const father = (lang: string) => ({ kind: 'patristic' as const, lang });
+
+const WAVE_SIX: CatalogueEntry[] = [
+  pg(42053, 'didache', {
+    ...father('grc'),
+    title: 'The Teaching of the Twelve Apostles (Didache), Greek and English',
+    author: 'Roswell D. Hitchcock and Francis Brown (eds.)',
+    died: 1916,
+    date: '1884',
+    abbr: 'Didache',
+  }),
+  pg(77576, 'apostolic-fathers', {
+    ...father('grc'),
+    title: 'The Writings of the Apostolic Fathers',
+    author: 'Clement, Ignatius, Polycarp, Hermas, Papias',
+    died: 155,
+    date: '1867 (Ante-Nicene Christian Library 1)',
+    abbr: 'Apost. Fathers',
+    editor: 'translators Roberts, Donaldson and Crombie died by 1915',
+  }),
+  pg(71937, 'clement-alex-1', {
+    ...father('grc'),
+    title: 'The Writings of Clement of Alexandria, Volume 1',
+    author: 'Clement of Alexandria',
+    died: 215,
+    date: '1867',
+    abbr: 'Clem. Alex. 1',
+    editor: 'translator William Wilson died 1875',
+  }),
+  pg(73020, 'clement-alex-2', {
+    ...father('grc'),
+    title: 'The Writings of Clement of Alexandria, Volume 2',
+    author: 'Clement of Alexandria',
+    died: 215,
+    date: '1869',
+    abbr: 'Clem. Alex. 2',
+    editor: 'translator William Wilson died 1875',
+  }),
+  pg(70561, 'origen-1', {
+    ...father('grc'),
+    title: 'The Writings of Origen, Volume 1',
+    author: 'Origen',
+    died: 254,
+    date: '1869',
+    abbr: 'Origen 1',
+    editor: 'translator Frederick Crombie died 1889',
+  }),
+  pg(70693, 'origen-2', {
+    ...father('grc'),
+    title: 'The Writings of Origen, Volume 2 (Against Celsus)',
+    author: 'Origen',
+    died: 254,
+    date: '1872',
+    abbr: 'Origen 2',
+    editor: 'translators Crombie and Cairns died by 1889',
+  }),
+  pg(65478, 'hippolytus-1', {
+    ...father('grc'),
+    title: 'Philosophumena, or The Refutation of All Heresies, Volume 1',
+    author: 'Hippolytus',
+    died: 236,
+    date: '1921',
+    abbr: 'Hippol. Ref. 1',
+    editor: 'translator Francis Legge died 1922',
+  }),
+  pg(67116, 'hippolytus-2', {
+    ...father('grc'),
+    title: 'Philosophumena, or The Refutation of All Heresies, Volume 2',
+    author: 'Hippolytus',
+    died: 236,
+    date: '1921',
+    abbr: 'Hippol. Ref. 2',
+    editor: 'translator Francis Legge died 1922',
+  }),
+  pg(3296, 'augustine-confessions', {
+    ...father('la'),
+    title: 'The Confessions',
+    author: 'Augustine of Hippo',
+    died: 430,
+    date: '1838 (Pusey translation)',
+    abbr: 'Conf.',
+    editor: 'translator E. B. Pusey died 1882',
+  }),
+  pg(45304, 'augustine-city-1', {
+    ...father('la'),
+    title: 'The City of God, Volume 1',
+    author: 'Augustine of Hippo',
+    died: 430,
+    date: '1871',
+    abbr: 'City of God 1',
+    editor: 'editor Marcus Dods died 1909',
+  }),
+  pg(45305, 'augustine-city-2', {
+    ...father('la'),
+    title: 'The City of God, Volume 2',
+    author: 'Augustine of Hippo',
+    died: 430,
+    date: '1871',
+    abbr: 'City of God 2',
+    editor: 'editor Marcus Dods died 1909',
+  }),
+  pg(62447, 'chrysostom-leaves', {
+    ...father('grc'),
+    title: 'Leaves from St. John Chrysostom',
+    author: 'John Chrysostom',
+    died: 407,
+    date: '1889',
+    abbr: 'Chrys. Leaves',
+    editor: 'translator Mary H. Allies died 1927',
+  }),
+  pg(14328, 'boethius-consolation', {
+    ...father('la'),
+    title: 'The Consolation of Philosophy',
+    author: 'Boethius',
+    died: 525,
+    date: '1897 (H. R. James translation)',
+    abbr: 'Consolation',
+    editor: 'translator H. R. James died 1931',
+  }),
+  pg(57119, 'beaven-irenaeus', {
+    kind: 'theology',
+    title: 'An Account of the Life and Writings of S. Irenaeus',
+    author: 'James Beaven',
+    died: 1875,
+    date: '1841',
+    abbr: 'Beaven, Irenaeus',
+  }),
+  pg(27707, 'forbes-athanasius', {
+    kind: 'theology',
+    title: 'Saint Athanasius, the Father of Orthodoxy',
+    author: 'F. A. Forbes',
+    died: 1936,
+    date: '1919',
+    abbr: 'Forbes, Athanasius',
+  }),
+  ...(
+    [
+      [2848, 'antiquities', 'Antiquities of the Jews', 'Ant.'],
+      [2850, 'wars', 'The Wars of the Jews', 'War'],
+      [2849, 'apion', 'Against Apion', 'Ag. Ap.'],
+      [2846, 'life', 'The Life of Flavius Josephus', 'Life'],
+    ] as const
+  ).map(([id, slug, title, abbr]) =>
+    pg(id, `josephus-${slug}`, {
+      kind: 'theology',
+      lang: 'grc',
+      title,
+      author: 'Flavius Josephus',
+      died: 100,
+      date: '1737 (Whiston translation)',
+      abbr,
+      editor: 'translator William Whiston died 1752',
+    }),
+  ),
+  pg(18377, 'gwatkin-arian', {
+    kind: 'theology',
+    title: 'The Arian Controversy',
+    author: 'H. M. Gwatkin',
+    died: 1916,
+    date: '1889',
+    abbr: 'Gwatkin, Arian',
+  }),
+  pg(35110, 'newman-development', {
+    kind: 'theology',
+    title: 'An Essay on the Development of Christian Doctrine',
+    author: 'John Henry Newman',
+    died: 1890,
+    date: '1845',
+    abbr: 'Newman, Development',
+  }),
+];
+
+CATALOGUE.push(...WAVE_SIX);
+
+/**
+ * Wave seven: early church history from Internet Archive scans, books that
+ * neither Project Gutenberg nor CCEL has. Text comes from the scans' text
+ * recognition. (Budge's Paradise of the Holy Fathers, 1907, was tried and
+ * left out: its blackletter headings come through as nonsense.)
+ */
+const historyScan = (
+  id: string,
+  key: string,
+  w: Parameters<typeof archive>[2],
+  pdf: Parameters<typeof archive>[3],
+): CatalogueEntry => {
+  const e = archive(id, key, w, pdf);
+  return { ...e, work: { ...e.work, kind: 'theology' } };
+};
+
+const GWATKIN = { author: 'H. M. Gwatkin', died: 1916 };
+
+const WAVE_SEVEN: CatalogueEntry[] = [
+  historyScan(
+    'earlychurchhisto01gwatuoft',
+    'gwatkin-early-church-1',
+    {
+      ...GWATKIN,
+      title: 'Early Church History to A.D. 313, Volume I',
+      date: '1909',
+      abbr: 'Gwatkin ECH 1',
+      edition: 'Macmillan, London, 1909 (University of Toronto copy)',
+    },
+    {
+      textFrom: 18,
+      textTo: 324,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'Church History in General',
+        'The Decay of Ancient Religion',
+        'The Roman Empire',
+        'The Apostolic Age',
+        'The Neronian Persecution',
+        'The Flavian Period',
+        'Trajan',
+        'Hadrian and Antoninus Pius',
+        'Marcus Aurelius Antoninus',
+        'Commodus',
+        'The Apologists',
+        'Christian Life',
+        'The Churches and the Church',
+      ].map((t, i) => `${ROMAN[i]}. ${t}`),
+    },
+  ),
+  historyScan(
+    'earlychurchhisto02gwatuoft',
+    'gwatkin-early-church-2',
+    {
+      ...GWATKIN,
+      title: 'Early Church History to A.D. 313, Volume II',
+      date: '1909 (second edition 1912)',
+      abbr: 'Gwatkin ECH 2',
+      edition: 'Second edition, Macmillan, London, 1912 (University of Toronto copy)',
+    },
+    {
+      textFrom: 12,
+      textTo: 382,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'Jewish Influences',
+        'Gnosticism',
+        'Montanism',
+        'Irenaeus',
+        'The Eastern Emperors',
+        'The School of Alexandria',
+        'Origen',
+        'The Roman Church',
+        'Africa: Tertullian',
+        'Decius and Valerian',
+        'The Discipline Questions',
+        'The Long Peace',
+        'The Great Persecution',
+      ].map((t, i) => `${ROMAN[i + 13]}. ${t}`),
+    },
+  ),
+  historyScan(
+    'thechurchinthero00ramsuoft',
+    'ramsay-church-roman-empire',
+    {
+      title: 'The Church in the Roman Empire before A.D. 170',
+      date: '1893',
+      author: 'W. M. Ramsay',
+      died: 1939,
+      abbr: 'Ramsay, Church',
+      edition: 'Hodder and Stoughton, London, 1893 (University of Toronto copy)',
+    },
+    {
+      textFrom: 22,
+      textTo: 510,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'General',
+        'Localities of the First Journey',
+        'The First Journey as a Narrative of Travel',
+        'The Second Journey',
+        'The Third Journey',
+        'The Epistle to the Galatians',
+        'St. Paul at Ephesus',
+        "The Original Authority for St. Paul's Journeys: Value and Text",
+        'Subject and Method',
+        "Pliny's Report and Trajan's Rescript",
+        'The Action of Nero towards the Christians',
+        'The Flavian Policy towards the Church',
+        'Christian Authorities for the Flavian Period',
+        'The Policy of Hadrian, Pius, and Marcus',
+        'Cause and Extent of Persecution',
+        'The Acta of Paul and Thekla',
+        'The Church from 120 to 170 A.D.',
+        'Glycerius the Deacon',
+        'The Miracle at Khonai',
+      ].map((t, i) => `${ROMAN[i]}. ${t}`),
+    },
+  ),
+];
+
+CATALOGUE.push(...WAVE_SEVEN);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);
