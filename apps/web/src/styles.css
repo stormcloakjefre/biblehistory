@@ -1334,6 +1334,34 @@ input:where([type="checkbox"], [type="radio"]) {
   font-variant-numeric: oldstyle-nums;
 }
 
+/* The text, or what takes its place, and on a wide reader a tool docked beside it. */
+.reader-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.reader-body > :where(:not(.reader-dock)) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.reader-dock {
+  flex: 0 0 clamp(20rem, 32%, 27rem);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+.reader-dock[hidden] {
+  display: none;
+}
+.reader-dock > :where(.reader-text),
+.reader-dock :where(.ask-wrap > .reader-text) {
+  flex: 1;
+  padding: 1.25rem 1.25rem 2rem;
+}
+
 /* Panels that borrow the reader's frame (shelf, marks, Ask, downloads,
  * elsewhere) are tools, not text: interface face and size. Quoted passages
  * inside them set the serif themselves. */
@@ -2311,8 +2339,9 @@ button.danger {
   margin-bottom: 0.5rem;
 }
 .doc-list-filters select {
-  flex: 0 1 45%;
-  min-width: 0;
+  flex: 0 0 auto;
+  max-width: 60%;
+  min-width: 8.5rem;
 }
 .doc-list-filters input[type="search"] {
   flex: 1;
@@ -3750,4 +3779,46 @@ button.link {
 }
 .cover-offline {
   z-index: 1;
+}
+
+/* ------------------------------------------------------------ selection sheet */
+/* A phone: the bar becomes a sheet above the tab bar, clear of the system's own
+ * copy menu by the selection, with full-size targets and room to wrap. */
+@media (max-width: 600px) {
+  .selection-bar {
+    position: fixed;
+    /* biome-ignore lint/complexity/noImportantStyles: overrides the inline position used on larger screens */
+    top: auto !important;
+    /* biome-ignore lint/complexity/noImportantStyles: overrides the inline position used on larger screens */
+    left: 0.5rem !important;
+    right: 0.5rem;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    max-width: none;
+    justify-content: center;
+    gap: 0.4rem 0.6rem;
+    padding: 0.6rem 0.75rem;
+    box-shadow: var(--shadow-3);
+  }
+  .selection-ref {
+    flex-basis: 100%;
+    max-width: none;
+    text-align: center;
+  }
+  .selection-bar .swatches {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 0.55rem;
+  }
+  .selection-bar .swatch {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .selection-actions {
+    order: 2;
+    padding-left: 0;
+    border-left: 0;
+  }
 }
