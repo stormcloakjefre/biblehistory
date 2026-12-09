@@ -965,4 +965,122 @@ const WAVE_FOUR: CatalogueEntry[] = [
 ];
 CATALOGUE.push(...WAVE_FOUR);
 
+/**
+ * Wave five: the rest of Schaff's Ante-Nicene, Nicene and Post-Nicene Fathers
+ * from CCEL (the three volumes above stay where they are). ANF 1 holds the
+ * Apostolic Fathers; ANF 7 holds the Didache ("The Teaching of the Twelve
+ * Apostles"); NPNF² 1 is Eusebius's Church History. ANF 10 is only a
+ * bibliography and index, so it is left out. CCEL's terms apply, so like the
+ * others they are private to the owner.
+ */
+const fathers = (
+  series: 'anf' | 'npnf1' | 'npnf2',
+  vol: number,
+  title: string,
+  originalLanguage: 'grc' | 'la',
+): CatalogueEntry => {
+  const n = String(vol).padStart(2, '0');
+  const names = {
+    anf: ['Ante-Nicene Fathers', 'ANF', 'ANF'],
+    npnf1: ['Nicene and Post-Nicene Fathers, Series 1', 'NPNF¹', 'NPNF1'],
+    npnf2: ['Nicene and Post-Nicene Fathers, Series 2', 'NPNF²', 'NPNF2'],
+  }[series];
+  return {
+    key: `${series}-${n}`,
+    format: 'thml',
+    sourceUrl: `https://ccel.org/ccel/s/schaff/${series}${n}.xml`,
+    terms: { url: 'https://www.ccel.org/about/copyright.html' },
+    work: { title, kind: 'patristic', originalLanguage },
+    edition: {
+      title: `${names[1]} ${vol}: ${title}`,
+      abbreviation: `${names[2]} ${vol}`,
+      language: 'en',
+      ftsConfig: 'english',
+      series: names[0],
+      volume: String(vol),
+    },
+    rights: CCEL_RIGHTS,
+    ownerPrivate: true,
+  };
+};
+
+const WAVE_FIVE: CatalogueEntry[] = [
+  fathers('anf', 1, 'The Apostolic Fathers with Justin Martyr and Irenaeus', 'grc'),
+  fathers(
+    'anf',
+    2,
+    'Fathers of the Second Century: Hermas, Tatian, Athenagoras, Theophilus, Clement of Alexandria',
+    'grc',
+  ),
+  fathers('anf', 3, 'Latin Christianity: Tertullian (Parts I–III)', 'la'),
+  fathers(
+    'anf',
+    4,
+    'Fathers of the Third Century: Tertullian (Part IV), Minucius Felix, Commodian, Origen',
+    'la',
+  ),
+  fathers('anf', 5, 'Fathers of the Third Century: Hippolytus, Cyprian, Caius, Novatian', 'la'),
+  fathers(
+    'anf',
+    6,
+    'Fathers of the Third Century: Gregory Thaumaturgus, Dionysius the Great, Julius Africanus, Methodius, Arnobius',
+    'grc',
+  ),
+  fathers(
+    'anf',
+    7,
+    'Fathers of the Third and Fourth Centuries: Lactantius, Victorinus, the Didache, Apostolic Constitutions, Liturgies',
+    'grc',
+  ),
+  fathers(
+    'anf',
+    8,
+    'Fathers of the Third and Fourth Centuries: Twelve Patriarchs, Clementina, Apocrypha, Syriac Documents',
+    'grc',
+  ),
+  fathers(
+    'anf',
+    9,
+    'Recently Discovered Additions to Early Christian Literature; Commentaries of Origen',
+    'grc',
+  ),
+  fathers('npnf1', 1, 'St. Augustin: Confessions and Letters', 'la'),
+  fathers('npnf1', 2, 'St. Augustin: City of God, Christian Doctrine', 'la'),
+  fathers('npnf1', 3, 'St. Augustin: On the Holy Trinity, Doctrinal and Moral Treatises', 'la'),
+  fathers('npnf1', 4, 'St. Augustin: Against the Manichaeans and the Donatists', 'la'),
+  fathers('npnf1', 5, 'St. Augustin: Anti-Pelagian Writings', 'la'),
+  fathers(
+    'npnf1',
+    6,
+    'St. Augustin: Sermon on the Mount, Harmony of the Gospels, Homilies on the Gospels',
+    'la',
+  ),
+  fathers('npnf1', 8, 'St. Augustin: Expositions on the Psalms', 'la'),
+  fathers(
+    'npnf1',
+    9,
+    'St. Chrysostom: On the Priesthood, Ascetic Treatises, Homilies on the Statues',
+    'grc',
+  ),
+  fathers('npnf1', 10, 'St. Chrysostom: Homilies on the Gospel of Saint Matthew', 'grc'),
+  fathers('npnf1', 11, 'St. Chrysostom: Homilies on Acts and Romans', 'grc'),
+  fathers('npnf1', 12, 'St. Chrysostom: Homilies on First and Second Corinthians', 'grc'),
+  fathers('npnf1', 13, 'St. Chrysostom: Homilies on Galatians to Philemon', 'grc'),
+  fathers('npnf2', 1, 'Eusebius: Church History, Life of Constantine', 'grc'),
+  fathers('npnf2', 2, 'Socrates and Sozomenus: Church Histories', 'grc'),
+  fathers('npnf2', 3, 'Theodoret, Jerome, Gennadius, Rufinus: Historical Writings', 'grc'),
+  fathers('npnf2', 4, 'St. Athanasius: Select Works and Letters', 'grc'),
+  fathers('npnf2', 5, 'Gregory of Nyssa: Dogmatic Treatises', 'grc'),
+  fathers('npnf2', 6, 'St. Jerome: Letters and Select Works', 'la'),
+  fathers('npnf2', 8, 'St. Basil: Letters and Select Works', 'grc'),
+  fathers('npnf2', 9, 'St. Hilary of Poitiers, John of Damascus', 'la'),
+  fathers('npnf2', 10, 'St. Ambrose: Select Works and Letters', 'la'),
+  fathers('npnf2', 11, 'Sulpitius Severus, Vincent of Lerins, John Cassian', 'la'),
+  fathers('npnf2', 12, 'Leo the Great, Gregory the Great (Part I)', 'la'),
+  fathers('npnf2', 13, 'Gregory the Great (Part II), Ephraim Syrus, Aphrahat', 'la'),
+  fathers('npnf2', 14, 'The Seven Ecumenical Councils', 'grc'),
+];
+
+CATALOGUE.push(...WAVE_FIVE);
+
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);
