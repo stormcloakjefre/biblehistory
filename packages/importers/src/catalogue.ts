@@ -1085,6 +1085,21 @@ const WAVE_FIVE: CatalogueEntry[] = [
   fathers('npnf2', 12, 'Leo the Great, Gregory the Great (Part I)', 'la'),
   fathers('npnf2', 13, 'Gregory the Great (Part II), Ephraim Syrus, Aphrahat', 'la'),
   fathers('npnf2', 14, 'The Seven Ecumenical Councils', 'grc'),
+  ...(
+    [
+      [1, 'Apostolic Christianity, A.D. 1–100'],
+      [2, 'Ante-Nicene Christianity, A.D. 100–325'],
+      [3, 'Nicene and Post-Nicene Christianity, A.D. 311–600'],
+    ] as const
+  ).map(([vol, period]) =>
+    ccel('schaff', `hcc${vol}`, {
+      title: `History of the Christian Church, Volume ${vol}: ${period}`,
+      kind: 'theology',
+      date: '1882–1910',
+      author: 'Philip Schaff',
+      abbr: `Schaff HCC ${vol}`,
+    }),
+  ),
 ];
 
 CATALOGUE.push(...WAVE_FIVE);
@@ -1229,6 +1244,41 @@ const WAVE_SIX: CatalogueEntry[] = [
     died: 1936,
     date: '1919',
     abbr: 'Forbes, Athanasius',
+  }),
+  ...(
+    [
+      [2848, 'antiquities', 'Antiquities of the Jews', 'Ant.'],
+      [2850, 'wars', 'The Wars of the Jews', 'War'],
+      [2849, 'apion', 'Against Apion', 'Ag. Ap.'],
+      [2846, 'life', 'The Life of Flavius Josephus', 'Life'],
+    ] as const
+  ).map(([id, slug, title, abbr]) =>
+    pg(id, `josephus-${slug}`, {
+      kind: 'theology',
+      lang: 'grc',
+      title,
+      author: 'Flavius Josephus',
+      died: 100,
+      date: '1737 (Whiston translation)',
+      abbr,
+      editor: 'translator William Whiston died 1752',
+    }),
+  ),
+  pg(18377, 'gwatkin-arian', {
+    kind: 'theology',
+    title: 'The Arian Controversy',
+    author: 'H. M. Gwatkin',
+    died: 1916,
+    date: '1889',
+    abbr: 'Gwatkin, Arian',
+  }),
+  pg(35110, 'newman-development', {
+    kind: 'theology',
+    title: 'An Essay on the Development of Christian Doctrine',
+    author: 'John Henry Newman',
+    died: 1890,
+    date: '1845',
+    abbr: 'Newman, Development',
   }),
 ];
 
