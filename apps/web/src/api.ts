@@ -94,6 +94,8 @@ export interface Section {
   title: string | null;
   canon_ref: string | null;
   has_text: boolean;
+  /** Length of the section's text in characters (absent for offline copies). */
+  chars?: number;
 }
 
 export interface Markup {
