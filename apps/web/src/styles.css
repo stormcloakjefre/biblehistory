@@ -1344,6 +1344,13 @@ input:where([type="checkbox"], [type="radio"]) {
   flex: 1 1 0;
   min-width: 0;
 }
+/* Its own box, so the text's padding is measured against its column, not the
+ * whole reader, when a parallel edition or a tool sits beside it. */
+.reader-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .reader-dock {
   flex: 0 0 clamp(20rem, 32%, 27rem);
   display: flex;
@@ -1360,6 +1367,35 @@ input:where([type="checkbox"], [type="radio"]) {
 .reader-dock :where(.ask-wrap > .reader-text) {
   flex: 1;
   padding: 1.25rem 1.25rem 2rem;
+}
+
+/* Parallel editions: a second Bible beside the text, following its verse. */
+.reader-parallel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+.parallel-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem 0.25rem 1.25rem;
+}
+.parallel-text::after {
+  /* Room below the last verse, so the end of a chapter can line up too. */
+  content: "";
+  display: block;
+  height: 100%;
+}
+.parallel-text {
+  flex: 1;
+  overflow: auto;
+  padding: 0.75rem max(1.5rem, calc((100% - 31em) / 2)) 0;
+  font-family: var(--serif);
+  font-size: calc(1.28rem * var(--reader-scale, 1));
+  line-height: 1.6;
+  font-variant-numeric: oldstyle-nums;
 }
 
 /* Panels that borrow the reader's frame (shelf, marks, Ask, downloads,
