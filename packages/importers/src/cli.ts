@@ -1,6 +1,8 @@
 /**
- * pnpm --filter @rlw/importers import <key …|all|links|crossrefs|lexicon> [--from <folder>]
+ * pnpm --filter @rlw/importers import <key …|all|new|links|crossrefs|lexicon> [--from <folder>]
  *
+ * `new` imports only the catalogue's texts not yet in the library, without
+ * downloading the others again to check them (`all` re-checks every one).
  * `links` refreshes the list of sources elsewhere (metadata and links only);
  * `crossrefs` loads the OpenBible.info cross-references; `lexicon` loads
  * Strong's Hebrew and Greek dictionaries; `all` imports every text and all
@@ -26,7 +28,9 @@ const from = fromAt >= 0 ? args[fromAt + 1] : undefined;
 const keys = args.filter((a, i) => !a.startsWith('--') && (fromAt < 0 || i !== fromAt + 1));
 
 if (keys.length === 0) {
-  console.log('Usage: import <key …|all|links|crossrefs|lexicon> [--from <folder>]\n\nSources:');
+  console.log(
+    'Usage: import <key …|all|new|links|crossrefs|lexicon> [--from <folder>]\n\nSources:',
+  );
   for (const e of CATALOGUE)
     console.log(
       `  ${e.key.padEnd(22)} ${e.edition.title}${e.ownerPrivate ? ' (private to the owner)' : ''}`,
@@ -41,7 +45,7 @@ if (!url || !storageDir) {
   console.error('DATABASE_ADMIN_URL and STORAGE_DIR must be set');
   process.exit(1);
 }
-const SPECIAL = ['all', 'links', 'crossrefs', 'lexicon'];
+const SPECIAL = ['all', 'new', 'links', 'crossrefs', 'lexicon'];
 const unknown = keys.filter((k) => !SPECIAL.includes(k) && !catalogueEntry(k));
 if (unknown.length > 0) {
   console.error(`unknown source: ${unknown.join(', ')}`);
@@ -50,7 +54,7 @@ if (unknown.length > 0) {
 const withLinks = keys.includes('all') || keys.includes('links');
 const withCrossRefs = keys.includes('all') || keys.includes('crossrefs');
 const withLexicon = keys.includes('all') || keys.includes('lexicon');
-const entries = keys.includes('all')
+let entries = keys.some((k) => k === 'all' || k === 'new')
   ? CATALOGUE
   : keys
       .filter((k) => !SPECIAL.includes(k))
@@ -58,6 +62,14 @@ const entries = keys.includes('all')
 
 const client = new pg.Client({ connectionString: url });
 await client.connect();
+if (keys.includes('new') && !keys.includes('all')) {
+  const { rows } = await client.query<{ catalogue_key: string }>(
+    'select distinct catalogue_key from library.edition where catalogue_key is not null',
+  );
+  const have = new Set(rows.map((r) => r.catalogue_key));
+  entries = entries.filter((e) => !have.has(e.key));
+  console.log(`new: ${entries.length} of ${CATALOGUE.length} sources not yet imported`);
+}
 if (withLinks) console.log(`links: ${await loadExternalResources(client)} sources elsewhere`);
 let failed = false;
 try {

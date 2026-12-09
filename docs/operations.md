@@ -187,7 +187,15 @@ docker compose -f deploy/compose.yaml run --rm --build importer all
 
 The list of sources is built into the importer image, so `--build` matters after a `git pull`: without it the importer runs with the old list and finds nothing new.
 
-Running it again is safe: unchanged sources are skipped. If a source has
+After an update that adds books, import just those. `new` skips every source
+already in the library without downloading it again, so it takes minutes
+rather than the better part of an hour:
+
+```bash
+docker compose -f deploy/compose.yaml run --rm --build importer new
+```
+
+Running it again is safe: unchanged sources are skipped. (`all` still downloads each one to check it; run it now and then to pick up corrections at the sources.) If a source has
 changed since it was imported, the importer refuses and leaves the existing
 text alone. Re-importing changed text needs the re-anchoring step (architecture
 §4.4), so that no highlight or citation points at moved text.
