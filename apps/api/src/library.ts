@@ -3,7 +3,7 @@
  * which editions a user sees: the shared library plus their own private ones.
  *
  *   GET /api/library/editions
- *   GET /api/library/editions/:id/sections
+ *   GET /api/library/editions/:id/sections   (with each section's length in characters)
  *   GET /api/library/editions/:id/cover                  the source's cover picture, if kept
  *   GET /api/library/editions/:id/sections/:sectionId/passages
  *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
@@ -88,7 +88,9 @@ export function registerLibrary(
       if (found.rows.length === 0) return reply.code(404).send({ error: 'not_found' });
       const { rows } = await sql<Record<string, unknown>>`
         select s.id, s.parent_id, s.kind, s.label, s.title, s.canon_ref,
-               exists (select 1 from library.passage p where p.section_id = s.id) as has_text
+               exists (select 1 from library.passage p where p.section_id = s.id) as has_text,
+               (select coalesce(sum(length(p.text)), 0) from library.passage p
+                 where p.section_id = s.id)::int as chars
           from library.section s where s.edition_id = ${id} order by s.seq`.execute(tx);
       return { sections: rows };
     });

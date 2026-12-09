@@ -74,6 +74,75 @@ function loadPlace(): Place {
 }
 
 /** "John 3", "Tractate I › Chapter 2": the section's own label behind its ancestors'. */
+/**
+ * Where the reader is in the whole book, in pages. Only the current section is
+ * laid out, so the other sections' page counts are worked out from their
+ * length in characters and the characters per page measured here. The
+ * measurement is taken from sections at least three pages long (a short one's
+ * part-empty last page would skew it) and kept while the book stays open.
+ * Null when the sections' lengths aren't known (offline copies).
+ */
+function useBookPage(
+  editionId: string | undefined,
+  readable: Section[],
+  at: number,
+  page: number,
+  count: number,
+): { page: number; count: number } | null {
+  const measured = useRef<{ editionId?: string; perPage: number }>({ perPage: 0 });
+  if (measured.current.editionId !== editionId) measured.current = { editionId, perPage: 0 };
+  const here = readable[at]?.chars ?? 0;
+  if (count >= 3 && here > 0) measured.current.perPage = here / (count - 0.5);
+  const perPage = measured.current.perPage || (count > 0 && here > 0 ? here / count : 0);
+  if (!perPage || at < 0 || readable.some((s) => s.chars === undefined)) return null;
+  let before = 0;
+  let total = 0;
+  for (const [i, s] of readable.entries()) {
+    if (i < at) before += Math.max(1, Math.ceil((s.chars ?? 0) / perPage));
+    total += Math.max(1, Math.ceil((s.chars ?? 0) / perPage));
+  }
+  const current = before + page + 1;
+  return {
+    page: current,
+    count: Math.max(total - Math.max(1, Math.ceil(here / perPage)) + count, current),
+  };
+}
+
+const TIP_KEY = 'rlw:tip-select';
+
+/** A one-time hint that selecting text is how marks are made. */
+function SelectTip() {
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(TIP_KEY) !== 'done';
+    } catch {
+      return false;
+    }
+  });
+  if (!shown) return null;
+  return (
+    <p className="reader-tip" role="note">
+      <span className="reader-tip-text">
+        Select any words to <strong>highlight</strong> them, add a <strong>note</strong>, or{' '}
+        <strong>bookmark</strong> the place. Your marks are listed under Marks.
+      </span>
+      <button
+        type="button"
+        className="quiet"
+        onClick={(e) => {
+          e.stopPropagation();
+          try {
+            localStorage.setItem(TIP_KEY, 'done');
+          } catch {}
+          setShown(false);
+        }}
+      >
+        Got it
+      </button>
+    </p>
+  );
+}
+
 function sectionNames(sections: Section[]): Map<string, string> {
   const byId = new Map(sections.map((s) => [s.id, s]));
   // CCEL often puts a bare numbering code ("i", "iv", "3") in the label; a title says more.
@@ -338,6 +407,7 @@ export function ReaderPane() {
     onBeforeStart: useCallback(() => edges.current.prev(), []),
   });
   const reveal = paging.reveal;
+  const bookPage = useBookPage(editionId, readable, at, paging.page, paging.count);
 
   const shownSection = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: textReload loads the section again after a correction
@@ -941,6 +1011,7 @@ export function ReaderPane() {
               ref={setTextRoot}
               onClick={onTextClick}
             >
+              {content && <SelectTip />}
               <div ref={setFlow} className={paged ? 'page-flow' : 'text-flow'}>
                 {error && <p className="muted">{error}</p>}
                 {editions?.length === 0 && (
@@ -1018,8 +1089,14 @@ export function ReaderPane() {
                   >
                     ‹
                   </button>
-                  <span className="page-count" aria-live="polite">
-                    Page {paging.page + 1} of {paging.count}
+                  <span
+                    className="page-count"
+                    aria-live="polite"
+                    title={`Page ${paging.page + 1} of ${paging.count} in this section`}
+                  >
+                    {bookPage
+                      ? `Page ${bookPage.page} of ${bookPage.count}`
+                      : `Page ${paging.page + 1} of ${paging.count}`}
                   </span>
                   <button
                     type="button"
