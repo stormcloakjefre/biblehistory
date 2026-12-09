@@ -51,7 +51,7 @@ export interface CatalogueEntry {
 }
 
 const ROMAN =
-  'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI XXII XXIII'.split(
+  'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI XXII XXIII XXIV XXV XXVI'.split(
     ' ',
   );
 const ebible = (id: string) => `https://ebible.org/Scriptures/${id}_usfm.zip`;
@@ -1283,5 +1283,128 @@ const WAVE_SIX: CatalogueEntry[] = [
 ];
 
 CATALOGUE.push(...WAVE_SIX);
+
+/**
+ * Wave seven: early church history from Internet Archive scans, books that
+ * neither Project Gutenberg nor CCEL has. Text comes from the scans' text
+ * recognition. (Budge's Paradise of the Holy Fathers, 1907, was tried and
+ * left out: its blackletter headings come through as nonsense.)
+ */
+const historyScan = (
+  id: string,
+  key: string,
+  w: Parameters<typeof archive>[2],
+  pdf: Parameters<typeof archive>[3],
+): CatalogueEntry => {
+  const e = archive(id, key, w, pdf);
+  return { ...e, work: { ...e.work, kind: 'theology' } };
+};
+
+const GWATKIN = { author: 'H. M. Gwatkin', died: 1916 };
+
+const WAVE_SEVEN: CatalogueEntry[] = [
+  historyScan(
+    'earlychurchhisto01gwatuoft',
+    'gwatkin-early-church-1',
+    {
+      ...GWATKIN,
+      title: 'Early Church History to A.D. 313, Volume I',
+      date: '1909',
+      abbr: 'Gwatkin ECH 1',
+      edition: 'Macmillan, London, 1909 (University of Toronto copy)',
+    },
+    {
+      textFrom: 18,
+      textTo: 324,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'Church History in General',
+        'The Decay of Ancient Religion',
+        'The Roman Empire',
+        'The Apostolic Age',
+        'The Neronian Persecution',
+        'The Flavian Period',
+        'Trajan',
+        'Hadrian and Antoninus Pius',
+        'Marcus Aurelius Antoninus',
+        'Commodus',
+        'The Apologists',
+        'Christian Life',
+        'The Churches and the Church',
+      ].map((t, i) => `${ROMAN[i]}. ${t}`),
+    },
+  ),
+  historyScan(
+    'earlychurchhisto02gwatuoft',
+    'gwatkin-early-church-2',
+    {
+      ...GWATKIN,
+      title: 'Early Church History to A.D. 313, Volume II',
+      date: '1909 (second edition 1912)',
+      abbr: 'Gwatkin ECH 2',
+      edition: 'Second edition, Macmillan, London, 1912 (University of Toronto copy)',
+    },
+    {
+      textFrom: 12,
+      textTo: 382,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'Jewish Influences',
+        'Gnosticism',
+        'Montanism',
+        'Irenaeus',
+        'The Eastern Emperors',
+        'The School of Alexandria',
+        'Origen',
+        'The Roman Church',
+        'Africa: Tertullian',
+        'Decius and Valerian',
+        'The Discipline Questions',
+        'The Long Peace',
+        'The Great Persecution',
+      ].map((t, i) => `${ROMAN[i + 13]}. ${t}`),
+    },
+  ),
+  historyScan(
+    'thechurchinthero00ramsuoft',
+    'ramsay-church-roman-empire',
+    {
+      title: 'The Church in the Roman Empire before A.D. 170',
+      date: '1893',
+      author: 'W. M. Ramsay',
+      died: 1939,
+      abbr: 'Ramsay, Church',
+      edition: 'Hodder and Stoughton, London, 1893 (University of Toronto copy)',
+    },
+    {
+      textFrom: 22,
+      textTo: 510,
+      chapter: '^CHAPTER\\b',
+      titles: [
+        'General',
+        'Localities of the First Journey',
+        'The First Journey as a Narrative of Travel',
+        'The Second Journey',
+        'The Third Journey',
+        'The Epistle to the Galatians',
+        'St. Paul at Ephesus',
+        "The Original Authority for St. Paul's Journeys: Value and Text",
+        'Subject and Method',
+        "Pliny's Report and Trajan's Rescript",
+        'The Action of Nero towards the Christians',
+        'The Flavian Policy towards the Church',
+        'Christian Authorities for the Flavian Period',
+        'The Policy of Hadrian, Pius, and Marcus',
+        'Cause and Extent of Persecution',
+        'The Acta of Paul and Thekla',
+        'The Church from 120 to 170 A.D.',
+        'Glycerius the Deacon',
+        'The Miracle at Khonai',
+      ].map((t, i) => `${ROMAN[i]}. ${t}`),
+    },
+  ),
+];
+
+CATALOGUE.push(...WAVE_SEVEN);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);
