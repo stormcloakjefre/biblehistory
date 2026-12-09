@@ -215,6 +215,25 @@ library links to but does not hold (in copyright, or not yet verified). Refresh
 just that list with `importer links`. Nothing but metadata and a link is
 stored for them.
 
+`all` also loads two **study datasets**, which can be loaded on their own:
+
+* `importer crossrefs` loads OpenBible.info's cross-references (about 340,000,
+  CC BY), shown as *Related passages* in the Passage Guide. Check the licence
+  on openbible.info/labs/cross-references before the first import.
+* `importer lexicon` loads Strong's Hebrew and Greek dictionaries (Open
+  Scriptures, CC BY-SA) for word study.
+
+Word study also needs Bibles with Strong's numbers kept. A KJV imported before
+word study was added gets them by running `importer eng-kjv` again: the
+source is unchanged, so only its formatting is updated ("formatting updated in
+N passages") and the text, with every highlight and citation on it, stays as
+it is. After an update that adds these features:
+
+```bash
+git pull && docker compose -f deploy/compose.yaml up -d --build   # runs the new migrations
+docker compose -f deploy/compose.yaml run --rm importer crossrefs lexicon eng-kjv
+```
+
 Where a source has a cover picture (a Gutenberg book that carries a scan of
 its cover, or an Internet Archive scan), the importer keeps it and the
 library shelf shows it; other books keep their drawn covers. Running the
