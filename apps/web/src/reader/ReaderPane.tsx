@@ -42,7 +42,7 @@ import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
 import { Guide } from './Guide.tsx';
-import { Library, shelvesOf } from './Library.tsx';
+import { Library, shelvesOf, stack } from './Library.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
@@ -650,21 +650,52 @@ export function ReaderPane() {
         <GhostSelect
           label="Edition"
           className="reader-edition"
-          shown={edition ? (edition.abbreviation ?? edition.title) : 'Choose a book'}
+          shown={
+            edition
+              ? edition.work_kind === 'scripture' && edition.abbreviation
+                ? edition.abbreviation
+                : edition.title
+              : 'Choose a book'
+          }
           title={edition?.title}
           value={editionId ?? ''}
           onChange={(e) => void openEdition(e.target.value)}
         >
-          {groups.map(([label, list]) => (
-            <optgroup key={label} label={label}>
-              {list.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.abbreviation ? `${e.abbreviation} — ` : ''}
-                  {e.title}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          {groups.flatMap(([label, list]) => {
+            // As in the library: a multi-volume work is its own group of volumes.
+            const items = stack(list);
+            const singles = items.flatMap((i) => ('book' in i ? [i.book] : []));
+            const option = (e: Edition, text: string) => (
+              <option key={e.id} value={e.id}>
+                {text}
+              </option>
+            );
+            return [
+              singles.length > 0 && (
+                <optgroup key={label} label={label}>
+                  {singles.map((e) =>
+                    option(
+                      e,
+                      e.work_kind === 'scripture' && e.abbreviation
+                        ? `${e.abbreviation} — ${e.title}`
+                        : e.title,
+                    ),
+                  )}
+                </optgroup>
+              ),
+              ...items.flatMap((i) =>
+                'series' in i
+                  ? [
+                      <optgroup key={`${label}/${i.series}`} label={i.series}>
+                        {i.volumes.map((e) =>
+                          option(e, e.volume ? `Vol. ${e.volume}: ${e.title}` : e.title),
+                        )}
+                      </optgroup>,
+                    ]
+                  : [],
+              ),
+            ];
+          })}
         </GhostSelect>
         {/* Where you are in the book: only while the text is what is showing. */}
         {navigating && (

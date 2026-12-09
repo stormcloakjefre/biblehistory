@@ -47,12 +47,12 @@ export function shelvesOf(editions: Edition[]): [string, Edition[]][] {
 }
 
 /** A single book, or the volumes of one multi-volume work shown as one stack. */
-type Item = { book: Edition } | { series: string; volumes: Edition[] };
+export type Item = { book: Edition } | { series: string; volumes: Edition[] };
 
 const volumeNumber = (e: Edition) => Number.parseInt(e.volume ?? '', 10) || 0;
 
 /** Books sharing a series (two or more on the shelf) become one stack, where the first stood. */
-function stack(list: Edition[]): Item[] {
+export function stack(list: Edition[]): Item[] {
   const counts = new Map<string, number>();
   for (const e of list) if (e.series) counts.set(e.series, (counts.get(e.series) ?? 0) + 1);
   const items: Item[] = [];
