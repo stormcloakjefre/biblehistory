@@ -48,7 +48,7 @@ function imageType(b: Uint8Array): string | null {
 
 const USER_AGENT = 'research-library-importer/1.0';
 
-async function get(url: string, from?: string): Promise<Uint8Array> {
+export async function get(url: string, from?: string): Promise<Uint8Array> {
   if (from) return new Uint8Array(await readFile(join(from, basename(new URL(url).pathname))));
   // Some hosts (Gutenberg in particular) answer 5xx now and then: retry those.
   for (let attempt = 1; ; attempt++) {

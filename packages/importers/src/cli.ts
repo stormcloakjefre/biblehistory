@@ -1,8 +1,9 @@
 /**
- * pnpm --filter @rlw/importers import <key …|all|links> [--from <folder>]
+ * pnpm --filter @rlw/importers import <key …|all|links|crossrefs> [--from <folder>]
  *
  * `links` refreshes the list of sources elsewhere (metadata and links only);
- * `all` imports every text and refreshes the list.
+ * `crossrefs` loads the OpenBible.info cross-references;
+ * `all` imports every text and both of those.
  *
  * Connects with DATABASE_ADMIN_URL (the schema owner) and stores original
  * files under STORAGE_DIR. --from reads already-downloaded files instead of
@@ -12,6 +13,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { CATALOGUE, catalogueEntry } from './catalogue.ts';
+import { loadCrossReferences } from './crossrefs.ts';
 import { fetchEntry } from './fetch.ts';
 import { loadExternalResources } from './links.ts';
 import { loadEdition } from './load.ts';
@@ -22,7 +24,7 @@ const from = fromAt >= 0 ? args[fromAt + 1] : undefined;
 const keys = args.filter((a, i) => !a.startsWith('--') && (fromAt < 0 || i !== fromAt + 1));
 
 if (keys.length === 0) {
-  console.log('Usage: import <key …|all|links> [--from <folder>]\n\nSources:');
+  console.log('Usage: import <key …|all|links|crossrefs> [--from <folder>]\n\nSources:');
   for (const e of CATALOGUE)
     console.log(
       `  ${e.key.padEnd(22)} ${e.edition.title}${e.ownerPrivate ? ' (private to the owner)' : ''}`,
@@ -37,21 +39,38 @@ if (!url || !storageDir) {
   console.error('DATABASE_ADMIN_URL and STORAGE_DIR must be set');
   process.exit(1);
 }
-const unknown = keys.filter((k) => k !== 'all' && k !== 'links' && !catalogueEntry(k));
+const SPECIAL = ['all', 'links', 'crossrefs'];
+const unknown = keys.filter((k) => !SPECIAL.includes(k) && !catalogueEntry(k));
 if (unknown.length > 0) {
   console.error(`unknown source: ${unknown.join(', ')}`);
   process.exit(1);
 }
 const withLinks = keys.includes('all') || keys.includes('links');
+const withCrossRefs = keys.includes('all') || keys.includes('crossrefs');
 const entries = keys.includes('all')
   ? CATALOGUE
-  : keys.filter((k) => k !== 'links').map((k) => catalogueEntry(k) as (typeof CATALOGUE)[number]);
+  : keys
+      .filter((k) => !SPECIAL.includes(k))
+      .map((k) => catalogueEntry(k) as (typeof CATALOGUE)[number]);
 
 const client = new pg.Client({ connectionString: url });
 await client.connect();
 if (withLinks) console.log(`links: ${await loadExternalResources(client)} sources elsewhere`);
 let failed = false;
 try {
+  if (withCrossRefs) {
+    try {
+      const r = await loadCrossReferences(client, storageDir, from);
+      console.log(
+        r.status === 'unchanged'
+          ? 'crossrefs: already imported, unchanged'
+          : `crossrefs: ${r.pairs} pairs, ${r.skipped} lines skipped`,
+      );
+    } catch (err) {
+      failed = true;
+      console.error(`crossrefs: ${(err as Error).message}`);
+    }
+  }
   for (const entry of entries) {
     const t0 = Date.now();
     try {

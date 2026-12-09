@@ -221,10 +221,30 @@ export interface GuideMention {
 }
 
 /** The Passage Guide for a reference (a verse, a few verses or a chapter). */
-export const fetchGuide = (ref: string) =>
-  request<{ label: string; editions: GuideEdition[]; discussed: GuideMention[] }>(
+/** A related passage, from the cross-reference dataset. */
+export interface GuideCrossReference {
+  /** A reference the guide can open ('Prov.8.22-30'). */
+  ref: string;
+  label: string;
+  /** How strongly readers agree the passages are related. */
+  votes: number;
+  /** Its text in the Bible being read, when that Bible has it. */
+  text: string | null;
+  /** Where it is in that Bible (null when it has no such verse). */
+  edition_id: string | null;
+  section_id: string | null;
+  passage_id: string | null;
+}
+
+export const fetchGuide = (ref: string, editionId?: string | null) =>
+  request<{
+    label: string;
+    editions: GuideEdition[];
+    discussed: GuideMention[];
+    cross_references: GuideCrossReference[];
+  }>(
     'GET',
-    `/api/library/guide?ref=${encodeURIComponent(ref)}`,
+    `/api/library/guide?ref=${encodeURIComponent(ref)}${editionId ? `&edition=${editionId}` : ''}`,
   );
 
 // ------------------------------------------------------------ document versions

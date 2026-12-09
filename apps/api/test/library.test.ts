@@ -235,6 +235,38 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
         passages: [expect.objectContaining({ passage_key: 'John.3.16' })],
       }),
     ]);
+    expect(guide.cross_references).toEqual([]);
+    // Cross-references, strongest first, with their text where the Bible has it.
+    await h.admin.query(
+      `insert into library.dataset (key, title, source_url, license_name, rights_basis,
+         attribution_text, sha256, storage_key, byte_size, terms_sha256, terms_storage_key)
+       values ('test-xrefs', 'Test cross references', 'https://example.org/x.zip', 'CC BY',
+         'Test fixture', 'Test.', '\\x00', 'k', 1, '\\x00', 'k')`,
+    );
+    await h.admin.query(
+      `insert into library.cross_reference (dataset, from_ord, to_range, votes) values
+         ('test-xrefs', 43003016, '[43003017,43003017]', 10),
+         ('test-xrefs', 43003016, '[45005008,45005008]', 50),
+         ('test-xrefs', 43003016, '[1002004,1003001]', 5),
+         ('test-xrefs', 43003016, '[43003016,43003016]', 9),
+         ('test-xrefs', 43003016, '[66001001,66001001]', -3),
+         ('test-xrefs', 43003017, '[19023001,19023001]', 8)`,
+    );
+    const withRefs = (await get('/api/library/guide?ref=John.3.16', member)).json();
+    const none = { text: null, edition_id: null, section_id: null, passage_id: null };
+    expect(withRefs.cross_references).toEqual([
+      { ref: 'Rom.5.8', label: 'Romans 5:8', votes: 50, ...none },
+      {
+        ref: 'John.3.17',
+        label: 'John 3:17',
+        votes: 10,
+        text: 'For God sent not.',
+        edition_id: withRefs.editions[0].edition_id,
+        section_id: withRefs.editions[0].section_id,
+        passage_id: expect.any(String),
+      },
+      { ref: 'Gen.2.4', label: 'Genesis 2:4–3:1', votes: 5, ...none },
+    ]);
     expect(guide.discussed.map((d: { text: string; exact: boolean }) => [d.text, d.exact])).toEqual(
       [
         ['Of this verse much is said.', true],

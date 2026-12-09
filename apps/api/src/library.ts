@@ -16,7 +16,14 @@
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { bibleOrd, formatReference, mapChapter, parseReference } from '@rlw/core';
+import {
+  bibleOrd,
+  bookByNum,
+  formatReference,
+  fromBibleOrd,
+  mapChapter,
+  parseReference,
+} from '@rlw/core';
 import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -188,9 +195,13 @@ export function registerLibrary(
    * every Bible edition the user can read, and the paragraphs elsewhere in
    * the library (commentaries, homilies, treatises) that cite it. A paragraph
    * citing exactly these verses comes before one citing the whole chapter.
+   * Cross-references come with their text from `edition` (the Bible being
+   * read), or else from the first Bible listed.
    */
   app.get('/api/library/guide', { preHandler: requireUser }, async (req, reply) => {
-    const q = z.object({ ref: z.string().min(1).max(100) }).parse(req.query);
+    const q = z
+      .object({ ref: z.string().min(1).max(100), edition: z.uuid().optional() })
+      .parse(req.query);
     const parsed = parseReference(q.ref);
     if (!parsed) return reply.code(400).send({ error: 'not_a_reference' });
     const at = (verse: number) =>
@@ -263,6 +274,36 @@ export function registerLibrary(
            where m.canon_range && ${range}::int4range and w.kind <> 'scripture'
            order by p.id, width`.execute(tx)
       ).rows;
+      const textFrom = editions.some((e) => e.edition_id === q.edition)
+        ? (q.edition as string)
+        : (editions[0]?.edition_id ?? null);
+      const crossRefs = (
+        await sql<{
+          start: number;
+          end: number;
+          votes: number;
+          text: string | null;
+          section_id: string | null;
+          passage_id: string | null;
+        }>`
+          with x as (
+            select to_range, max(votes) as votes from library.cross_reference
+             where from_ord between ${start} and ${end} and votes > 0
+               and not to_range && ${range}::int4range
+             group by to_range
+             order by votes desc, to_range limit 50)
+          select lower(x.to_range) as start, upper(x.to_range) - 1 as end, x.votes,
+                 t.text, t.section_id, t.passage_id
+            from x
+            left join lateral (
+              select left(string_agg(p.text, ' ' order by p.seq), 400) as text,
+                     (array_agg(p.section_id order by p.seq))[1] as section_id,
+                     (array_agg(p.id order by p.seq))[1] as passage_id
+                from library.passage p
+               where p.edition_id = ${textFrom}::uuid and p.kind = 'verse'
+                 and p.canon_range && x.to_range) t on true
+           order by x.votes desc, x.to_range`.execute(tx)
+      ).rows;
       discussed.sort(
         (a, b) =>
           (a.width as number) - (b.width as number) ||
@@ -271,6 +312,15 @@ export function registerLibrary(
       return {
         label: formatReference(parsed),
         editions,
+        cross_references: crossRefs.map((x) => ({
+          ...rangeRef(x.start, x.end),
+          votes: x.votes,
+          text: x.text,
+          // Where it is in that Bible, to open it there.
+          edition_id: x.passage_id ? textFrom : null,
+          section_id: x.section_id,
+          passage_id: x.passage_id,
+        })),
         discussed: discussed.slice(0, 60).map(({ width, ...d }) => ({
           ...d,
           // Cites just these verses (or a few around them), not a whole chapter or more.
@@ -565,4 +615,33 @@ async function fuse(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+/**
+ * A run of canonical ordinals as a label ('Proverbs 8:22–30', 'Genesis 2:4–3:1')
+ * and a reference the Passage Guide can open ('Prov.8.22-30', or its first
+ * verse when the run crosses a chapter).
+ */
+export function rangeRef(start: number, end: number): { ref: string; label: string } {
+  const a = fromBibleOrd(start);
+  const b = fromBibleOrd(end);
+  const book = bookByNum(a.book);
+  const other = bookByNum(b.book);
+  if (!book || !other) return { ref: '', label: '' };
+  const first = `${book.osis}.${a.chapter}.${a.verse}`;
+  if (a.book === b.book && a.chapter === b.chapter)
+    return {
+      ref: a.verse === b.verse ? first : `${first}-${b.verse}`,
+      label: formatReference({
+        book,
+        chapter: a.chapter,
+        verse: a.verse,
+        verseEnd: b.verse > a.verse ? b.verse : null,
+      }),
+    };
+  const tail = a.book === b.book ? '' : `${other.name} `;
+  return {
+    ref: first,
+    label: `${book.name} ${a.chapter}:${a.verse}–${tail}${b.chapter}:${b.verse}`,
+  };
 }

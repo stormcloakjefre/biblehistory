@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
   fetchGuide,
+  type GuideCrossReference,
   type GuideEdition,
   type GuideMention,
   NetworkError,
@@ -20,7 +21,12 @@ import { openDocument } from '../writing/docLinks.ts';
 import { openInReader } from './navigate.ts';
 import { openGuide, pinGuideRef } from './panels.ts';
 
-type Guide = { label: string; editions: GuideEdition[]; discussed: GuideMention[] };
+type Guide = {
+  label: string;
+  editions: GuideEdition[];
+  discussed: GuideMention[];
+  cross_references: GuideCrossReference[];
+};
 
 /** 'John.3.16' → 'John.3.17' (or .15); a chapter or a range stays as it is. */
 function stepVerse(ref: string, by: number): string | null {
@@ -60,7 +66,7 @@ export function Guide({
   useEffect(() => {
     if (!ref) return;
     let alive = true;
-    fetchGuide(ref).then(
+    fetchGuide(ref, editionId).then(
       (guide) => alive && setState({ ref, guide }),
       (e) =>
         alive &&
@@ -77,7 +83,7 @@ export function Guide({
     return () => {
       alive = false;
     };
-  }, [ref]);
+  }, [ref, editionId]);
 
   /** Open a passage the guide lists, keeping the guide (when beside the text) on this passage. */
   const open = (target: Parameters<typeof openInReader>[0]) => {
@@ -156,6 +162,7 @@ export function Guide({
                   </>
                 )}
               </section>
+              <Related list={guide.cross_references} onOpen={open} />
               {others.length > 0 && (
                 <section aria-labelledby="guide-bibles">
                   <h4 id="guide-bibles">In other Bibles</h4>
@@ -187,6 +194,69 @@ export function Guide({
         </>
       )}
     </div>
+  );
+}
+
+/** How many related passages show before "More". */
+const RELATED_SHOWN = 8;
+
+/**
+ * Related passages (cross-references), strongest first. The reference moves
+ * the guide there, so a thread can be followed; the text opens it in the reader.
+ */
+function Related({
+  list,
+  onOpen,
+}: {
+  list: GuideCrossReference[];
+  onOpen: (t: Parameters<typeof openInReader>[0]) => void;
+}) {
+  const [all, setAll] = useState(false);
+  if (list.length === 0) return null;
+  const shown = all ? list : list.slice(0, RELATED_SHOWN);
+  return (
+    <section aria-labelledby="guide-related">
+      <h4 id="guide-related">Related passages</h4>
+      <ul className="guide-related">
+        {shown.map((x) => (
+          <li key={`${x.ref}:${x.label}`}>
+            <button
+              type="button"
+              className="link guide-related-ref"
+              title={`Passage guide for ${x.label}`}
+              onClick={() => openGuide(x.ref)}
+            >
+              {x.label}
+            </button>
+            {x.text &&
+              (x.edition_id ? (
+                <button
+                  type="button"
+                  className="guide-related-text"
+                  title="Read it here"
+                  onClick={() =>
+                    onOpen({
+                      editionId: x.edition_id as string,
+                      sectionId: x.section_id,
+                      passageId: x.passage_id,
+                    })
+                  }
+                >
+                  {x.text}
+                </button>
+              ) : (
+                <span className="guide-related-text">{x.text}</span>
+              ))}
+          </li>
+        ))}
+      </ul>
+      {list.length > RELATED_SHOWN && (
+        <button type="button" className="link small" onClick={() => setAll(!all)}>
+          {all ? 'Fewer' : `${list.length - RELATED_SHOWN} more`}
+        </button>
+      )}
+      <p className="guide-credit muted small">Cross references from OpenBible.info, CC BY.</p>
+    </section>
   );
 }
 
