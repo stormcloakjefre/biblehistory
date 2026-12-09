@@ -1087,6 +1087,21 @@ const WAVE_FIVE: CatalogueEntry[] = [
   fathers('npnf2', 14, 'The Seven Ecumenical Councils', 'grc'),
   ...(
     [
+      [1, 'The History of Creeds'],
+      [2, 'The Greek and Latin Creeds, with Translations'],
+      [3, 'The Evangelical Protestant Creeds, with Translations'],
+    ] as const
+  ).map(([vol, part]) =>
+    ccel('schaff', `creeds${vol}`, {
+      title: `The Creeds of Christendom, Volume ${vol}: ${part}`,
+      kind: 'theology',
+      date: '1877',
+      author: 'Philip Schaff',
+      abbr: `Schaff Creeds ${vol}`,
+    }),
+  ),
+  ...(
+    [
       [1, 'Apostolic Christianity, A.D. 1–100'],
       [2, 'Ante-Nicene Christianity, A.D. 100–325'],
       [3, 'Nicene and Post-Nicene Christianity, A.D. 311–600'],
