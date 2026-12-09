@@ -4115,8 +4115,6 @@ button.link {
   font-size: 0.85rem;
 }
 .book-th {
-  position: sticky;
-  top: 0;
   background: var(--surface);
   text-align: start;
   border-bottom: 1px solid var(--line-strong);
@@ -4145,4 +4143,55 @@ button.link {
 }
 .link-button:hover {
   text-decoration: underline;
+}
+.shelf-jump {
+  position: sticky;
+  top: -1.75rem;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: -0.25rem 0 1.25rem;
+  padding: 0.5rem 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--sans);
+  font-size: 0.8rem;
+}
+.shelf-link {
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent-ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.shelf-link:hover {
+  background: var(--accent-soft);
+}
+.shelf-row,
+.book-shelf {
+  scroll-margin-top: 8rem;
+}
+.book-shelf-th {
+  padding: 1rem 0.25rem 0.35rem;
+  text-align: start;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line-strong);
+}
+.series-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25rem;
+}
+.series-chevron {
+  flex-shrink: 0;
+  align-self: center;
+}
+.book-volume .book-td:first-child {
+  padding-inline-start: 1.5rem;
 }
