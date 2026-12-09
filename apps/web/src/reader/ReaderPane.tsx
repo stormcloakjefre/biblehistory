@@ -130,6 +130,20 @@ export function ReaderPane() {
   const [flow, setFlow] = useState<HTMLDivElement | null>(null);
   /** The tool panel showing in place of the text, if any (shared with the sidebar). */
   const panel = useReaderPanel();
+  /** Room for a tool beside the text (Read only, a large screen): measured, not guessed. */
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  const [roomy, setRoomy] = useState(false);
+  useEffect(() => {
+    if (!frame) return;
+    const ro = new ResizeObserver(([e]) => setRoomy((e?.contentRect.width ?? 0) >= 960));
+    ro.observe(frame);
+    return () => ro.disconnect();
+  }, [frame]);
+  /** Marks, Ask and Outside sources open beside the text when there is room, so you
+   * can read a passage and your notes on it together; the rest take the text's place. */
+  const docked = roomy && (panel === 'marks' || panel === 'ask' || panel === 'elsewhere');
+  /** The panel in the text's place, if any. */
+  const shown = docked ? null : panel;
   /** Ask (4.2) is kept mounted once used, so a conversation survives a look at its evidence. */
   const [askUsed, setAskUsed] = useState(false);
   if (panel === 'ask' && !askUsed) setAskUsed(true);
@@ -268,13 +282,13 @@ export function ReaderPane() {
 
   /** The text itself is showing (not a panel, the pages, a check or search results). */
   const showingText =
-    panel === null &&
+    shown === null &&
     !results &&
     !(hasPages && sectionId && (checking || pagesOpen)) &&
     Boolean(content);
 
   /** Book and chapter controls mean something only while the text is showing. */
-  const navigating = panel === null && !results;
+  const navigating = shown === null && !results;
 
   /** Pages (the default) or scrolling, chosen in the text size menu. */
   const reading = useReadingMode();
@@ -374,7 +388,7 @@ export function ReaderPane() {
   }, [textRoot, flow, paged, content, editionId, sectionId, store]);
 
   const go = (next: Place, passageKey: string | null = null) => {
-    if (panel !== 'ask') setPanel(null);
+    if (panel !== 'ask' && !docked) setPanel(null);
     setEditing(null);
     const merged = { ...place, ...next, section: { ...place.section, ...next.section } };
     setPlace(merged);
@@ -516,8 +530,20 @@ export function ReaderPane() {
     return g.filter(([, list]) => list.length > 0);
   }, [editions]);
 
+  /** Ask stays mounted once used, wherever it shows, so a conversation survives. */
+  const askBlock = askUsed && (
+    <div className="ask-wrap" hidden={panel !== 'ask'}>
+      <Ask
+        editionId={editionId}
+        editionLabel={edition?.abbreviation ?? undefined}
+        onClose={closePanels}
+      />
+    </div>
+  );
+
   return (
     <section
+      ref={setFrame}
       className="pane reader"
       aria-label="Source reader"
       style={{ '--reader-scale': textSize.scale } as CSSProperties}
@@ -761,188 +787,199 @@ export function ReaderPane() {
           key={`${editionId}:${sectionId}:${reading.mode}`}
         />
       )}
-      {askUsed && (
-        <div className="ask-wrap" hidden={panel !== 'ask'}>
-          <Ask
+      <div className="reader-body">
+        {!roomy && askBlock}
+        {shown === 'ask' ? null : shown === 'library' ? (
+          <Library
+            groups={groups}
             editionId={editionId}
-            editionLabel={edition?.abbreviation ?? undefined}
+            downloaded={new Set((downloaded ?? []).map((d) => d.id))}
             onClose={closePanels}
-          />
-        </div>
-      )}
-      {panel === 'ask' ? null : panel === 'library' ? (
-        <Library
-          groups={groups}
-          editionId={editionId}
-          downloaded={new Set((downloaded ?? []).map((d) => d.id))}
-          onClose={closePanels}
-          onOpen={(id) => {
-            closePanels();
-            void openEdition(id);
-          }}
-        />
-      ) : panel === 'shelf' ? (
-        <Shelf
-          offline={offline}
-          onChanged={reloadEditions}
-          onClose={closePanels}
-          onOpen={(id) => {
-            closePanels();
-            void openEdition(id);
-          }}
-        />
-      ) : panel === 'downloads' ? (
-        <Downloads
-          editions={editions ?? []}
-          groups={groups}
-          editionId={editionId}
-          offline={offline}
-          onClose={closePanels}
-        />
-      ) : panel === 'marks' ? (
-        <Marks
-          editions={editions ?? []}
-          editionId={editionId}
-          onOpenMark={openMark}
-          onOpenPosition={openPosition}
-          onClose={closePanels}
-        />
-      ) : panel === 'elsewhere' ? (
-        <Elsewhere onClose={closePanels} />
-      ) : checking && hasPages && editionId && sectionId && !results ? (
-        <div className="reader-text">
-          <CheckText
-            key={`${editionId}:${sectionId}`}
-            editionId={editionId}
-            sectionId={sectionId}
-            startAt={checking.start}
-            onChanged={() => setTextReload((n) => n + 1)}
-            onClose={() => setChecking(null)}
-          />
-        </div>
-      ) : pagesOpen && hasPages && editionId && sectionId && !results ? (
-        <div className="reader-text">
-          <PageView
-            editionId={editionId}
-            sectionId={sectionId}
-            highlights={painted.highlights}
-            onOpenPassage={(pid) => {
-              setPagesOpen(false);
-              go({ edition: editionId, section: { [editionId]: sectionId } }, pid);
+            onOpen={(id) => {
+              closePanels();
+              void openEdition(id);
             }}
           />
-        </div>
-      ) : results ? (
-        <SearchResults
-          state={results}
-          editions={editions ?? []}
-          editionId={editionId}
-          onScope={(scope) => runSearch(results.query, scope)}
-          onOpen={(hit) => {
-            openHit(hit);
-            setResults(null);
-          }}
-          onClose={() => setResults(null)}
-        />
-      ) : (
-        // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: highlights are reached by keyboard through the Marks list
-        <div
-          className={paged ? 'reader-text paged' : 'reader-text'}
-          lang={edition?.language}
-          ref={setTextRoot}
-          onClick={onTextClick}
-        >
-          <div ref={setFlow} className={paged ? 'page-flow' : 'text-flow'}>
-            {error && <p className="muted">{error}</p>}
-            {editions?.length === 0 && (
-              <p className="muted">
-                The library is empty. Import texts with the importer (see docs/operations.md).
-              </p>
-            )}
-            {content?.passages.some((p) => p.text_status === 'ocr_unreviewed') && (
-              <p className="reader-notice ocr-notice" role="note">
-                This text was read from a scan by text recognition and has not been checked.
-                Uncertain passages are underlined; check quotations against the page
-                {hasPages ? ' (Check text shows each passage beside its page)' : ''}.
-              </p>
-            )}
-            {current && edition && (
-              <header className="reader-title">
-                <p className="reader-eyebrow">
-                  {edition.abbreviation ?? edition.title}
-                  {currentBook && books.length > 0 && (
-                    <>
-                      {' · '}
-                      {(() => {
-                        const b = books.find((x) => x.id === currentBook);
-                        return b?.title ?? b?.label;
-                      })()}
-                    </>
-                  )}
+        ) : shown === 'shelf' ? (
+          <Shelf
+            offline={offline}
+            onChanged={reloadEditions}
+            onClose={closePanels}
+            onOpen={(id) => {
+              closePanels();
+              void openEdition(id);
+            }}
+          />
+        ) : shown === 'downloads' ? (
+          <Downloads
+            editions={editions ?? []}
+            groups={groups}
+            editionId={editionId}
+            offline={offline}
+            onClose={closePanels}
+          />
+        ) : shown === 'marks' ? (
+          <Marks
+            editions={editions ?? []}
+            editionId={editionId}
+            onOpenMark={openMark}
+            onOpenPosition={openPosition}
+            onClose={closePanels}
+          />
+        ) : shown === 'elsewhere' ? (
+          <Elsewhere onClose={closePanels} />
+        ) : checking && hasPages && editionId && sectionId && !results ? (
+          <div className="reader-text">
+            <CheckText
+              key={`${editionId}:${sectionId}`}
+              editionId={editionId}
+              sectionId={sectionId}
+              startAt={checking.start}
+              onChanged={() => setTextReload((n) => n + 1)}
+              onClose={() => setChecking(null)}
+            />
+          </div>
+        ) : pagesOpen && hasPages && editionId && sectionId && !results ? (
+          <div className="reader-text">
+            <PageView
+              editionId={editionId}
+              sectionId={sectionId}
+              highlights={painted.highlights}
+              onOpenPassage={(pid) => {
+                setPagesOpen(false);
+                go({ edition: editionId, section: { [editionId]: sectionId } }, pid);
+              }}
+            />
+          </div>
+        ) : results ? (
+          <SearchResults
+            state={results}
+            editions={editions ?? []}
+            editionId={editionId}
+            onScope={(scope) => runSearch(results.query, scope)}
+            onOpen={(hit) => {
+              openHit(hit);
+              setResults(null);
+            }}
+            onClose={() => setResults(null)}
+          />
+        ) : (
+          // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: highlights are reached by keyboard through the Marks list
+          <div
+            className={paged ? 'reader-text paged' : 'reader-text'}
+            lang={edition?.language}
+            ref={setTextRoot}
+            onClick={onTextClick}
+          >
+            <div ref={setFlow} className={paged ? 'page-flow' : 'text-flow'}>
+              {error && <p className="muted">{error}</p>}
+              {editions?.length === 0 && (
+                <p className="muted">
+                  The library is empty. Import texts with the importer (see docs/operations.md).
                 </p>
-                <h1>{titleOf(current)}</h1>
-                <p className="reader-where">
-                  {chapters.length > 0
-                    ? `Chapter ${chapters.indexOf(current) + 1} of ${chapters.length}`
-                    : readable.length > 1
-                      ? `Section ${at + 1} of ${readable.length}`
-                      : null}
+              )}
+              {content?.passages.some((p) => p.text_status === 'ocr_unreviewed') && (
+                <p className="reader-notice ocr-notice" role="note">
+                  This text was read from a scan by text recognition and has not been checked.
+                  Uncertain passages are underlined; check quotations against the page
+                  {hasPages ? ' (Check text shows each passage beside its page)' : ''}.
                 </p>
-              </header>
+              )}
+              {current && edition && (
+                <header className="reader-title">
+                  <p className="reader-eyebrow">
+                    {edition.abbreviation ?? edition.title}
+                    {currentBook && books.length > 0 && (
+                      <>
+                        {' · '}
+                        {(() => {
+                          const b = books.find((x) => x.id === currentBook);
+                          return b?.title ?? b?.label;
+                        })()}
+                      </>
+                    )}
+                  </p>
+                  <h1>{titleOf(current)}</h1>
+                  <p className="reader-where">
+                    {chapters.length > 0
+                      ? `Chapter ${chapters.indexOf(current) + 1} of ${chapters.length}`
+                      : readable.length > 1
+                        ? `Section ${at + 1} of ${readable.length}`
+                        : null}
+                  </p>
+                </header>
+              )}
+              {content && edition && (
+                <Passages
+                  {...content}
+                  target={target}
+                  highlights={painted.highlights}
+                  bookmarks={painted.bookmarks}
+                />
+              )}
+              {content && editionId && sectionId && (
+                <CitedHere editionId={editionId} sectionId={sectionId} />
+              )}
+              {edition && <Credit edition={edition} />}
+            </div>
+            {editingMark && editing && (
+              <MarkEditor mark={editingMark} top={editing.top} onClose={() => setEditing(null)} />
             )}
             {content && edition && (
-              <Passages
-                {...content}
-                target={target}
-                highlights={painted.highlights}
-                bookmarks={painted.bookmarks}
+              <SelectionBar
+                root={textRoot}
+                passages={content.passages}
+                pages={content.pages}
+                edition={edition}
+                sectionId={sectionId ?? null}
+                sectionName={names.get(current?.id ?? '') ?? current?.label ?? current?.title ?? ''}
               />
             )}
-            {content && editionId && sectionId && (
-              <CitedHere editionId={editionId} sectionId={sectionId} />
+            {paged && content && (
+              <nav className="page-turn" aria-label="Pages">
+                <button
+                  type="button"
+                  className="quiet icon-button"
+                  aria-label={paging.page > 0 ? 'Previous page' : 'Previous section'}
+                  disabled={paging.page === 0 && at <= 0}
+                  onClick={paging.prev}
+                >
+                  ‹
+                </button>
+                <span className="page-count" aria-live="polite">
+                  Page {paging.page + 1} of {paging.count}
+                </span>
+                <button
+                  type="button"
+                  className="quiet icon-button"
+                  aria-label={paging.page < paging.count - 1 ? 'Next page' : 'Next section'}
+                  disabled={
+                    paging.page >= paging.count - 1 && (at < 0 || at >= readable.length - 1)
+                  }
+                  onClick={paging.next}
+                >
+                  ›
+                </button>
+              </nav>
             )}
-            {edition && <Credit edition={edition} />}
           </div>
-          {editingMark && editing && (
-            <MarkEditor mark={editingMark} top={editing.top} onClose={() => setEditing(null)} />
-          )}
-          {content && edition && (
-            <SelectionBar
-              root={textRoot}
-              passages={content.passages}
-              pages={content.pages}
-              edition={edition}
-              sectionId={sectionId ?? null}
-              sectionName={names.get(current?.id ?? '') ?? current?.label ?? current?.title ?? ''}
-            />
-          )}
-          {paged && content && (
-            <nav className="page-turn" aria-label="Pages">
-              <button
-                type="button"
-                className="quiet icon-button"
-                aria-label={paging.page > 0 ? 'Previous page' : 'Previous section'}
-                disabled={paging.page === 0 && at <= 0}
-                onClick={paging.prev}
-              >
-                ‹
-              </button>
-              <span className="page-count" aria-live="polite">
-                Page {paging.page + 1} of {paging.count}
-              </span>
-              <button
-                type="button"
-                className="quiet icon-button"
-                aria-label={paging.page < paging.count - 1 ? 'Next page' : 'Next section'}
-                disabled={paging.page >= paging.count - 1 && (at < 0 || at >= readable.length - 1)}
-                onClick={paging.next}
-              >
-                ›
-              </button>
-            </nav>
-          )}
-        </div>
-      )}
+        )}
+        {roomy && (
+          <aside className="reader-dock" aria-label="Beside the text" hidden={!docked}>
+            {askBlock}
+            {panel === 'marks' && (
+              <Marks
+                editions={editions ?? []}
+                editionId={editionId}
+                onOpenMark={openMark}
+                onOpenPosition={openPosition}
+                onClose={closePanels}
+              />
+            )}
+            {panel === 'elsewhere' && <Elsewhere onClose={closePanels} />}
+          </aside>
+        )}
+      </div>
     </section>
   );
 }

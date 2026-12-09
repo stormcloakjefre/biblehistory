@@ -204,13 +204,16 @@ export function DocumentList({
                 {d.title || 'Untitled'}
               </span>
               <span className="doc-meta muted">
-                {KIND_LABELS[d.kind] ?? d.kind} · {new Date(d.updated_at).toLocaleDateString()}
+                {KIND_LABELS[d.kind] ?? d.kind} ·{' '}
+                <time dateTime={d.updated_at} title={new Date(d.updated_at).toLocaleString()}>
+                  {ago(d.updated_at)}
+                </time>
                 {!project && seriesOf.has(d.id) && (
                   <> · {titleOf.get(seriesOf.get(d.id) as string)}</>
                 )}
               </span>
-              {d.body_text && (
-                <span className="doc-snippet muted">{d.body_text.split('\n')[0]}</span>
+              {snippet(d.body_text, d.title) && (
+                <span className="doc-snippet muted">{snippet(d.body_text, d.title)}</span>
               )}
             </button>
           </li>
@@ -218,4 +221,34 @@ export function DocumentList({
       </ul>
     </nav>
   );
+}
+
+/** "just now", "5 min ago", "2 h ago", "yesterday", "3 days ago", then a date. */
+function ago(iso: string): string {
+  const then = new Date(iso);
+  const mins = Math.round((Date.now() - then.getTime()) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  const sameYear = then.getFullYear() === new Date().getFullYear();
+  return then.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+/** The first line of prose: skips blank lines, the title, and a short opening heading. */
+function snippet(body: string, title: string): string {
+  const lines = body
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && l.toLowerCase() !== title.trim().toLowerCase());
+  const [first, second] = lines;
+  const heading = first && second && first.length < 60 && !/[.!?:;,"”]$/.test(first);
+  return (heading ? second : first) ?? '';
 }

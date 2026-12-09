@@ -14,9 +14,9 @@ import { SyncBadge } from './SyncBadge.tsx';
 import { onOpenDocument } from './writing/docLinks.ts';
 import { WritingPane } from './writing/WritingPane.tsx';
 
-/** Side by side on a laptop or a landscape iPad; one pane at a time on a narrow screen. */
+/** Side by side on a laptop or an iPad either way up; one pane at a time on a phone. */
 function useWide() {
-  const query = '(min-width: 900px)';
+  const query = '(min-width: 768px)';
   const [wide, setWide] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const mq = window.matchMedia(query);
