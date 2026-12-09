@@ -9,8 +9,11 @@ import { useSession, useStoreQuery } from '../session.ts';
 import { insertCitation, useActiveEditor } from '../writing/activeEditor.ts';
 import { runResearch } from './Ask.tsx';
 import { useAiAvailable } from './aiStatus.ts';
+import { openGuide } from './panels.ts';
 
 interface Selected {
+  /** The verses, for the Passage Guide; null outside the Bible. */
+  guide: string | null;
   text: string;
   reference: string;
   anchor: AnchorDraft;
@@ -25,6 +28,16 @@ const splitRef = (ref: string | null) => {
   const m = ref ? /^(.+)\.(\d+)\.(\d+[a-z]?)$/.exec(ref) : null;
   return m ? { osis: m[1] as string, chapter: m[2] as string, verse: m[3] as string } : null;
 };
+
+/** The selected verses for the Passage Guide ('John.3.16-18'), or null outside the Bible. */
+function guideReference(first: Passage, last: Passage): string | null {
+  const a = splitRef(first.canon_ref);
+  const b = splitRef(last.canon_ref);
+  if (!a) return null;
+  const start = `${a.osis}.${a.chapter}.${parseInt(a.verse, 10)}`;
+  const end = b && b.osis === a.osis && b.chapter === a.chapter ? parseInt(b.verse, 10) : null;
+  return end && end > parseInt(a.verse, 10) ? `${start}-${end}` : start;
+}
 
 function bibleReference(first: Passage, last: Passage, edition: Edition): string | null {
   const a = splitRef(first.canon_ref);
@@ -124,6 +137,7 @@ export function SelectionBar({
       setSelected({
         text: anchor.exact.replace(/\n/g, ' '),
         reference,
+        guide: guideReference(first, last),
         anchor,
         top: rect.top - box.top + root.scrollTop,
         bottom: rect.bottom - box.top + root.scrollTop,
@@ -293,6 +307,17 @@ export function SelectionBar({
         >
           {copied ? 'Copied' : 'Copy'}
         </button>
+        {selected.guide && (
+          <button
+            type="button"
+            className="quiet"
+            title="Everything the library holds on these verses"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => openGuide(selected.guide)}
+          >
+            Guide
+          </button>
+        )}
         {(editor || ai !== false) && (
           <span className="more-wrap">
             <button

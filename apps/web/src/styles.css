@@ -1401,7 +1401,16 @@ input:where([type="checkbox"], [type="radio"]) {
 /* Panels that borrow the reader's frame (shelf, marks, Ask, downloads,
  * elsewhere) are tools, not text: interface face and size. Quoted passages
  * inside them set the serif themselves. */
-.reader-text:where(.library, .shelf, .marks, .ask, .elsewhere, .downloads, .search-results) {
+.reader-text:where(
+  .library,
+  .shelf,
+  .marks,
+  .ask,
+  .elsewhere,
+  .downloads,
+  .search-results,
+  .guide
+) {
   font-family: var(--sans);
   font-size: 0.95rem;
   line-height: 1.5;
@@ -2366,6 +2375,111 @@ button.danger {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
   font-size: 0.88rem;
+}
+
+/* ------------------------------------------------ passage guide */
+.guide-ref {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0.75rem;
+}
+.guide-ref h3 {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+.guide-reading {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  font-family: var(--serif);
+  font-size: 1.08rem;
+  line-height: 1.55;
+}
+.guide-reading cite {
+  display: block;
+  margin-top: 0.3rem;
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-style: normal;
+  color: var(--muted);
+}
+.guide h4 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.guide ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.guide-work + .guide-work {
+  margin-top: 0.9rem;
+}
+.guide-work-title {
+  margin: 0 0 0.3rem;
+  font-family: var(--serif);
+  font-size: 1.02rem;
+  font-style: italic;
+}
+.guide-mention {
+  display: block;
+  width: 100%;
+  margin: 0 0 0.4rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.guide-mention:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.guide-where {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.guide-excerpt {
+  display: block;
+  font-family: var(--serif);
+  font-size: 0.98rem;
+  line-height: 1.45;
+}
+.guide-broad summary {
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.guide-bibles li {
+  margin-bottom: 0.55rem;
+  font-family: var(--serif);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.guide-abbr {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.guide-yours li {
+  margin-bottom: 0.35rem;
+}
+.guide-yours .swatch.small {
+  margin: 0 0 0 0.35rem;
 }
 
 /* ------------------------------------------------ series in the writing list */

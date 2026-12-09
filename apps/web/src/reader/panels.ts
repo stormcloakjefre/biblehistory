@@ -5,7 +5,14 @@ import { useSyncExternalStore } from 'react';
  * is open; the sidebar, the phone's bottom bar and the reader itself all open
  * them through here.
  */
-export type ReaderPanel = 'library' | 'ask' | 'marks' | 'downloads' | 'elsewhere' | 'shelf';
+export type ReaderPanel =
+  | 'library'
+  | 'guide'
+  | 'ask'
+  | 'marks'
+  | 'downloads'
+  | 'elsewhere'
+  | 'shelf';
 
 let current: ReaderPanel | null = null;
 const listeners = new Set<() => void>();
@@ -33,4 +40,39 @@ export function useReaderPanel(): ReaderPanel | null {
 export function onPanelOpened(handler: (p: ReaderPanel) => void): () => void {
   openers.add(handler);
   return () => openers.delete(handler);
+}
+
+/**
+ * The passage the Passage Guide is about ('John.3.16', 'John.3.16-18'), set
+ * when it is opened for a selection; null means the verse the reader is at.
+ */
+let guideRef: string | null = null;
+const guideListeners = new Set<() => void>();
+
+function setGuideRef(ref: string | null) {
+  if (ref === guideRef) return;
+  guideRef = ref;
+  for (const l of guideListeners) l();
+}
+
+/** Open the Passage Guide for a passage, or (null) for the verse the reader is at. */
+export function openGuide(ref: string | null) {
+  setGuideRef(ref);
+  setPanel('guide');
+}
+
+/** Keep the guide on this passage while the reader goes elsewhere (to a commentary it lists). */
+export const pinGuideRef = (ref: string) => setGuideRef(ref);
+
+/** The guide was closed: next time it opens where the reader is. */
+export const forgetGuideRef = () => setGuideRef(null);
+
+export function useGuideRef(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      guideListeners.add(l);
+      return () => guideListeners.delete(l);
+    },
+    () => guideRef,
+  );
 }

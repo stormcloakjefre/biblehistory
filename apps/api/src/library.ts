@@ -8,6 +8,7 @@
  *   GET /api/library/editions/:id/sections/:sectionId/passages
  *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
  *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
+ *   GET /api/library/guide?ref=Jn 3:16                    Passage Guide: the passage in each Bible, and what discusses it
  *   GET /api/library/elsewhere                            sources the library links to but does not hold
  *   GET /api/library/editions/:id/package                 the whole edition, for reading offline
  *   GET /api/library/package-versions?ids=a,b             current package version of downloaded editions
@@ -178,6 +179,103 @@ export function registerLibrary(
         mapped_to: mapped.shifted
           ? `${parsed.book.name} ${mapped.chapter}${mapped.verse ? `:${mapped.verse}` : ''}`
           : null,
+      };
+    });
+  });
+
+  /**
+   * The Passage Guide for a verse, a few verses or a chapter: the passage in
+   * every Bible edition the user can read, and the paragraphs elsewhere in
+   * the library (commentaries, homilies, treatises) that cite it. A paragraph
+   * citing exactly these verses comes before one citing the whole chapter.
+   */
+  app.get('/api/library/guide', { preHandler: requireUser }, async (req, reply) => {
+    const q = z.object({ ref: z.string().min(1).max(100) }).parse(req.query);
+    const parsed = parseReference(q.ref);
+    if (!parsed) return reply.code(400).send({ error: 'not_a_reference' });
+    const at = (verse: number) =>
+      bibleOrd({ book: parsed.book.num, chapter: parsed.chapter, verse });
+    const start = at(parsed.verse ?? 0);
+    const end = at(parsed.verseEnd ?? parsed.verse ?? 999);
+    const range = `[${start},${end}]`;
+    return withUser(db, uid(req), async (tx) => {
+      const verses = (
+        await sql<{
+          edition_id: string;
+          abbreviation: string | null;
+          title: string;
+          language: string;
+          section_id: string;
+          id: string;
+          passage_key: string;
+          text: string;
+        }>`
+          select e.id as edition_id, e.abbreviation, e.title, e.language,
+                 p.section_id, p.id, p.passage_key, p.text
+            from library.passage p
+            join library.edition e on e.id = p.edition_id
+            join library.work w on w.id = e.work_id
+           where w.kind = 'scripture' and p.kind = 'verse'
+             and p.canon_range && ${range}::int4range
+           order by e.abbreviation nulls last, e.title, p.seq
+           limit 400`.execute(tx)
+      ).rows;
+      const editions: {
+        edition_id: string;
+        abbreviation: string | null;
+        title: string;
+        language: string;
+        section_id: string;
+        passages: { id: string; passage_key: string; text: string }[];
+      }[] = [];
+      for (const v of verses) {
+        let ed = editions.at(-1);
+        if (ed?.edition_id !== v.edition_id) {
+          ed = {
+            edition_id: v.edition_id,
+            abbreviation: v.abbreviation,
+            title: v.title,
+            language: v.language,
+            section_id: v.section_id,
+            passages: [],
+          };
+          editions.push(ed);
+        }
+        if (ed.passages.length < 40)
+          ed.passages.push({ id: v.id, passage_key: v.passage_key, text: v.text });
+      }
+      const discussed = (
+        await sql<Record<string, unknown>>`
+          select distinct on (p.id)
+                 e.id as edition_id, e.abbreviation, e.title as edition_title,
+                 w.title as work_title, w.kind as work_kind,
+                 (select string_agg(pe.name, ', ' order by wa.seq)
+                    from library.work_author wa join library.person pe on pe.id = wa.person_id
+                   where wa.work_id = w.id) as author,
+                 p.section_id, s.label as section_label, s.title as section_title,
+                 p.id as passage_id, p.passage_key, p.text, m.span_start,
+                 upper(m.canon_range) - lower(m.canon_range) as width
+            from library.scripture_mention m
+            join library.passage p on p.id = m.passage_id
+            join library.edition e on e.id = p.edition_id
+            join library.work w on w.id = e.work_id
+            left join library.section s on s.id = p.section_id
+           where m.canon_range && ${range}::int4range and w.kind <> 'scripture'
+           order by p.id, width`.execute(tx)
+      ).rows;
+      discussed.sort(
+        (a, b) =>
+          (a.width as number) - (b.width as number) ||
+          String(a.work_title).localeCompare(String(b.work_title)),
+      );
+      return {
+        label: formatReference(parsed),
+        editions,
+        discussed: discussed.slice(0, 60).map(({ width, ...d }) => ({
+          ...d,
+          // Cites just these verses (or a few around them), not a whole chapter or more.
+          exact: (width as number) < 1000,
+        })),
       };
     });
   });

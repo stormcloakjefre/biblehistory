@@ -41,6 +41,7 @@ import { CheckText } from './CheckText.tsx';
 import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
+import { Guide } from './Guide.tsx';
 import { Library } from './Library.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
@@ -50,7 +51,7 @@ import { Parallel, parallelChoices, useParallelEdition } from './Parallel.tsx';
 import { Passages } from './Passages.tsx';
 import type { PaintedHighlight } from './PassageText.tsx';
 import { firstShown, usePaging, useReadingMode } from './paging.ts';
-import { setPanel, useReaderPanel } from './panels.ts';
+import { forgetGuideRef, setPanel, useGuideRef, useReaderPanel } from './panels.ts';
 import { GhostSelect, ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
@@ -133,6 +134,14 @@ export function ReaderPane() {
   const [flow, setFlow] = useState<HTMLDivElement | null>(null);
   /** The tool panel showing in place of the text, if any (shared with the sidebar). */
   const panel = useReaderPanel();
+  /** The passage the Passage Guide was opened for; otherwise it follows the reader. */
+  const guideRef = useGuideRef();
+  // Closing the guide forgets its passage, so it next opens where the reader is.
+  useEffect(() => {
+    if (panel !== 'guide' && guideRef) forgetGuideRef();
+  }, [panel, guideRef]);
+  /** The verse at the top of the text, for the Passage Guide. */
+  const [atVerse, setAtVerse] = useState<string | null>(null);
   /** Room for a tool beside the text (Read only, a large screen): measured, not guessed. */
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [frameWidth, setFrameWidth] = useState(0);
@@ -294,7 +303,7 @@ export function ReaderPane() {
    * can read a passage and your notes on it together; the rest take the text's place. */
   const docked =
     (parallel ? frameWidth >= 1320 : roomy) &&
-    (panel === 'marks' || panel === 'ask' || panel === 'elsewhere');
+    (panel === 'marks' || panel === 'ask' || panel === 'elsewhere' || panel === 'guide');
   /** The panel in the text's place, if any. */
   const shown = docked ? null : panel;
 
@@ -384,8 +393,13 @@ export function ReaderPane() {
     const box = paged ? flow : textRoot;
     if (!box || !content || !editionId || !sectionId) return;
     let timer: number | undefined;
+    const first = requestAnimationFrame(() =>
+      setAtVerse(firstShown(box, paged)?.dataset.canon ?? null),
+    );
     const save = () => {
-      const passageId = firstShown(box, paged)?.dataset.passageId;
+      const lead = firstShown(box, paged);
+      setAtVerse(lead?.dataset.canon ?? null);
+      const passageId = lead?.dataset.passageId;
       if (passageId)
         void store.study.savePosition({
           edition_id: editionId,
@@ -400,6 +414,7 @@ export function ReaderPane() {
     };
     box.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      cancelAnimationFrame(first);
       window.clearTimeout(timer);
       box.removeEventListener('scroll', onScroll);
     };
@@ -494,13 +509,16 @@ export function ReaderPane() {
     else go({ edition: m.edition_id });
   };
   // A citation in the writing pane opens its passage here.
+  const dockedRef = useRef(docked);
+  dockedRef.current = docked;
   const goRef = useRef(go);
   goRef.current = go;
   useEffect(
     () =>
       onOpenInReader((t) => {
         setNotice(null);
-        setPanel(null);
+        // A tool beside the text stays; one in the text's place makes way.
+        if (!dockedRef.current) setPanel(null);
         if (t.sectionId)
           goRef.current(
             { edition: t.editionId, section: { [t.editionId]: t.sectionId } },
@@ -864,6 +882,14 @@ export function ReaderPane() {
             />
           ) : shown === 'elsewhere' ? (
             <Elsewhere onClose={closePanels} />
+          ) : shown === 'guide' ? (
+            <Guide
+              guideRef={guideRef}
+              atRef={atVerse}
+              editionId={editionId}
+              onOpenMark={openMark}
+              onClose={closePanels}
+            />
           ) : checking && hasPages && editionId && sectionId && !results ? (
             <div className="reader-text">
               <CheckText
@@ -1028,6 +1054,15 @@ export function ReaderPane() {
               />
             )}
             {panel === 'elsewhere' && <Elsewhere onClose={closePanels} />}
+            {panel === 'guide' && (
+              <Guide
+                guideRef={guideRef}
+                atRef={atVerse}
+                editionId={editionId}
+                onOpenMark={openMark}
+                onClose={closePanels}
+              />
+            )}
           </aside>
         )}
       </div>
