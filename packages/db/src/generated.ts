@@ -346,6 +346,13 @@ export interface LibraryPerson {
   sort_name: string | null;
 }
 
+export interface LibraryScriptureMention {
+  canon_range: string;
+  edition_id: string;
+  passage_id: string;
+  span_start: number;
+}
+
 export interface LibrarySection {
   canon_ref: string | null;
   edition_id: string;
@@ -629,6 +636,7 @@ export interface DB {
   "library.passage": LibraryPassage;
   "library.passage_revision": LibraryPassageRevision;
   "library.person": LibraryPerson;
+  "library.scripture_mention": LibraryScriptureMention;
   "library.section": LibrarySection;
   "library.source_file": LibrarySourceFile;
   "library.work": LibraryWork;
