@@ -84,6 +84,13 @@ export interface Edition {
   work_kind: string;
   /** The source's own cover picture is kept (GET …/editions/:id/cover). */
   has_cover?: boolean;
+  /** The library shelf it stands on ('Church History' …); none for uploads. */
+  shelf?: string | null;
+  /** A multi-volume work it belongs to, and which volume it is. */
+  series?: string | null;
+  volume?: string | null;
+  /** When the work was written or first published, as the catalogue gives it. */
+  date_display?: string | null;
 }
 
 export interface Section {

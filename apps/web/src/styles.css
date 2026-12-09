@@ -4064,3 +4064,85 @@ button.link {
 .reader-tip-text {
   flex: 1;
 }
+
+/* Library shelves (A), stacks of volumes (D) and the list view (E). */
+.cover[data-tone="history"] {
+  --base: #4b4260;
+}
+.cover[data-tone="devotion"] {
+  --base: #55633a;
+}
+.cover[data-tone="biography"] {
+  --base: #2f5a5a;
+}
+.cover[data-tone="revival"] {
+  --base: #8a4a2a;
+}
+.library-view {
+  flex: none;
+}
+/* A multi-volume work: the volumes behind show as edges. */
+.cover-button.stack .cover {
+  box-shadow:
+    inset 0 0 0 7px var(--tone),
+    inset 0 0 0 8px color-mix(in srgb, var(--gilt) 45%, transparent),
+    4px -4px 0 -1px color-mix(in oklab, var(--tone) 75%, #000),
+    8px -8px 0 -2px color-mix(in oklab, var(--tone) 60%, #000),
+    var(--shadow-2);
+  margin: 8px 8px 0 0;
+}
+.stack-open {
+  margin-top: 1.25rem;
+  padding: 1rem 1.25rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.stack-open h4 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  font-family: var(--serif);
+  font-size: 1rem;
+  font-weight: 500;
+}
+.book-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--sans);
+  font-size: 0.85rem;
+}
+.book-th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  text-align: start;
+  border-bottom: 1px solid var(--line-strong);
+}
+.book-sort {
+  padding: 0.4rem 0.25rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.book-td {
+  padding: 0.4rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.book-row[aria-current="true"] .book-td {
+  background: var(--accent-soft);
+}
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.link-button:hover {
+  text-decoration: underline;
+}

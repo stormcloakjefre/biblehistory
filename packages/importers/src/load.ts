@@ -57,13 +57,8 @@ export async function loadEdition(
     if (existing) {
       await client.query('rollback');
       if (existing.sha256?.equals(original.sha256)) {
-        // Editions imported before covers were kept get theirs now, and a
-        // title changed in the catalogue is brought up to date.
+        // Editions imported before covers were kept get theirs now.
         await addCover(client, existing.id, fetched.cover, storageDir);
-        await client.query(
-          'update library.edition set title = $2 where id = $1 and title is distinct from $2',
-          [existing.id, entry.edition.title],
-        );
         const markupUpdated = await refreshMarkup(client, existing.id, fetched.edition.passages);
         return { status: 'unchanged', editionId: existing.id, markupUpdated };
       }
@@ -104,9 +99,9 @@ export async function loadEdition(
            (work_id, owner_user_id, catalogue_key, title, abbreviation, language, edition_statement, publisher,
             publication_year, series, volume, versification, fts_config, source_url, acquired_at,
             license_status, license_name, license_url, rights_note, rights_basis, attribution_text,
-            share_alike, text_locked, rights_reviewed_at, rights_reviewed_by, format, status)
+            share_alike, text_locked, rights_reviewed_at, rights_reviewed_by, format, status, shelf)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::regconfig,$14,current_date,
-                 $15,$16,$17,$18,$19,$20,$21,$22,now(),$23,'structured','ingesting')
+                 $15,$16,$17,$18,$19,$20,$21,$22,now(),$23,'structured','ingesting',$24)
          returning id`,
         [
           workId,
@@ -132,6 +127,7 @@ export async function loadEdition(
           r.shareAlike ?? false,
           r.textLocked ?? false,
           owner.id,
+          entry.shelf ?? null,
         ],
       )
     ).rows[0]?.id as string;
@@ -285,4 +281,36 @@ async function addCover(
       where not exists (select 1 from library.source_file where edition_id = $1 and role = 'cover')`,
     [editionId, s.sha256, s.storageKey, cover.mediaType, s.byteSize, cover.filename],
   );
+}
+
+/**
+ * Brings the catalogue's arrangement (title, shelf, series, volume, author) onto the
+ * editions already imported, without downloading anything. Run on every
+ * import, so a renamed book or a new shelf shows at once.
+ */
+export async function syncArrangement(client: pg.Client, entries: CatalogueEntry[]) {
+  let changed = 0;
+  for (const e of entries) {
+    const r = await client.query(
+      `update library.edition
+          set title = $2, shelf = $3, series = $4, volume = $5,
+              csl = case when $6::text is null or csl->'author' is not null then csl
+                         else coalesce(csl, '{}') || jsonb_build_object(
+                                'author', jsonb_build_array(jsonb_build_object('literal', $6::text)))
+                    end
+        where catalogue_key = $1
+          and ((title, shelf, series, volume) is distinct from ($2, $3, $4, $5)
+               or ($6::text is not null and csl->'author' is null))`,
+      [
+        e.key,
+        e.edition.title,
+        e.shelf ?? null,
+        e.edition.series ?? null,
+        e.edition.volume ?? null,
+        e.author ?? null,
+      ],
+    );
+    changed += r.rowCount ?? 0;
+  }
+  return changed;
 }

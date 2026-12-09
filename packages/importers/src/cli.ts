@@ -20,7 +20,7 @@ import { loadCrossReferences } from './crossrefs.ts';
 import { fetchEntry } from './fetch.ts';
 import { loadLexicons } from './lexicon.ts';
 import { loadExternalResources } from './links.ts';
-import { loadEdition } from './load.ts';
+import { loadEdition, syncArrangement } from './load.ts';
 
 const args = process.argv.slice(2);
 const fromAt = args.indexOf('--from');
@@ -118,6 +118,9 @@ try {
       console.error(`${entry.key}: ${(err as Error).message}`);
     }
   }
+  // After the imports, so books just imported are arranged too.
+  const arranged = await syncArrangement(client, CATALOGUE);
+  if (arranged > 0) console.log(`shelves: ${arranged} books' titles or shelves brought up to date`);
 } finally {
   await client.end();
 }

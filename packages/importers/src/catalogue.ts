@@ -6,6 +6,8 @@
  * the source itself says (e.g. eBible calls `hbo` "the Masoretic Text"
  * without naming the edition, so we do not call it WLC).
  */
+import { arrangeShelves } from './shelves.ts';
+
 export interface CatalogueEntry {
   key: string;
   format: 'usfm-zip' | 'thml' | 'gutenberg-html' | 'archive-pdf';
@@ -48,6 +50,10 @@ export interface CatalogueEntry {
   };
   /** Kept in the owner's private library, not shared with other accounts. */
   ownerPrivate?: boolean;
+  /** The library shelf it stands on (set by arrangeShelves in shelves.ts). */
+  shelf?: string;
+  /** Who wrote it, for the library (set by arrangeShelves from the title). */
+  author?: string;
 }
 
 const ROMAN =
@@ -1465,5 +1471,7 @@ const WAVE_EIGHT: CatalogueEntry[] = [
 ];
 
 CATALOGUE.push(...WAVE_EIGHT);
+
+arrangeShelves(CATALOGUE);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);

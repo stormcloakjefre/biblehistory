@@ -254,6 +254,7 @@ export interface LibraryEdition {
   rights_reviewed_by: string | null;
   series: string | null;
   share_alike: Generated<boolean>;
+  shelf: string | null;
   source_url: string | null;
   status: Generated<string>;
   terms_file_id: string | null;

@@ -245,6 +245,13 @@ git pull && docker compose -f deploy/compose.yaml up -d --build   # runs the new
 docker compose -f deploy/compose.yaml run --rm importer crossrefs lexicon eng-kjv
 ```
 
+Each book stands on a shelf (Scripture, Ante-Nicene Fathers, Church History,
+Devotional and Sermons …), and the volumes of a multi-volume work stack
+together. Both are set in `packages/importers/src/shelves.ts`. Every import
+run (`new` included) writes the catalogue's titles, shelves, series and
+authors onto the books already imported, so a change there shows without
+importing anything again.
+
 Where a source has a cover picture (a Gutenberg book that carries a scan of
 its cover, or an Internet Archive scan), the importer keeps it and the
 library shelf shows it; other books keep their drawn covers. Running the
