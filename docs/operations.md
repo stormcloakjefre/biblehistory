@@ -182,8 +182,10 @@ Import all of them (a quarter of an hour or so; create your owner account
 first, because the CCEL volumes are kept private to it):
 
 ```bash
-docker compose -f deploy/compose.yaml run --rm importer all
+docker compose -f deploy/compose.yaml run --rm --build importer all
 ```
+
+The list of sources is built into the importer image, so `--build` matters after a `git pull`: without it the importer runs with the old list and finds nothing new.
 
 Running it again is safe: unchanged sources are skipped. If a source has
 changed since it was imported, the importer refuses and leaves the existing
