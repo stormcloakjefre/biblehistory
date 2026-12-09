@@ -47,11 +47,11 @@ export function registerLibrary(
     withUser(db, uid(req), async (tx) => ({
       editions: (
         await sql<Record<string, unknown>>`
-          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume,
+          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume, e.shelf,
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
                  e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,
-                 w.title as work_title, w.kind as work_kind,
+                 w.title as work_title, w.kind as work_kind, w.date_display,
                  exists (select 1 from library.source_file c
                           where c.edition_id = e.id and c.role = 'cover') as has_cover
             from library.edition e join library.work w on w.id = e.work_id
@@ -262,7 +262,7 @@ export function registerLibrary(
         await sql<Record<string, unknown>>`
           select distinct on (p.id)
                  e.id as edition_id, e.abbreviation, e.title as edition_title,
-                 w.title as work_title, w.kind as work_kind,
+                 w.title as work_title, w.kind as work_kind, w.date_display,
                  (select string_agg(pe.name, ', ' order by wa.seq)
                     from library.work_author wa join library.person pe on pe.id = wa.person_id
                    where wa.work_id = w.id) as author,
@@ -520,7 +520,7 @@ export function registerLibrary(
     return withUser(db, uid(req), async (tx) => {
       const edition = (
         await sql<Record<string, unknown>>`
-          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume,
+          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume, e.shelf,
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
                  e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,

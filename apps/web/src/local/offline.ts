@@ -132,11 +132,15 @@ export class OfflineLibrary {
   }
 
   async sections(editionId: string): Promise<Section[]> {
-    const rows = await this.db.query<{ data: string }>(
-      'select data from offline_section where edition_id = ? order by seq',
+    // Each section's length in characters, for page numbers through the book.
+    const rows = await this.db.query<{ data: string; chars: number | null }>(
+      `select s.data,
+              (select sum(length(json_extract(p.data, '$.text'))) from offline_passage p
+                where p.section_id = s.id) as chars
+         from offline_section s where s.edition_id = ? order by s.seq`,
       [editionId],
     );
-    return rows.map((r) => JSON.parse(r.data) as Section);
+    return rows.map((r) => ({ ...(JSON.parse(r.data) as Section), chars: r.chars ?? 0 }));
   }
 
   async passages(

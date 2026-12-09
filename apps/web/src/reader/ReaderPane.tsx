@@ -42,7 +42,7 @@ import { CitedHere } from './CitedHere.tsx';
 import { Downloads, useDownloading } from './Downloads.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
 import { Guide } from './Guide.tsx';
-import { Library } from './Library.tsx';
+import { Library, shelvesOf } from './Library.tsx';
 import { MarkEditor } from './MarkEditor.tsx';
 import { Marks } from './Marks.tsx';
 import { onOpenInReader } from './navigate.ts';
@@ -626,26 +626,7 @@ export function ReaderPane() {
     go({ edition: hit.edition_id, section: { [hit.edition_id]: hit.section_id } }, hit.passage_key);
   };
 
-  const groups = useMemo(() => {
-    const g: [string, Edition[]][] = [
-      ['My uploads', []],
-      ['Scripture', []],
-      ['Church Fathers', []],
-      ['Commentaries', []],
-      ['Theology and devotion', []],
-      ['Other', []],
-    ];
-    const order = ['scripture', 'patristic', 'commentary', 'theology'];
-    for (const e of editions ?? []) {
-      if (e.uploaded) {
-        g[0]?.[1].push(e);
-        continue;
-      }
-      const i = order.indexOf(e.work_kind);
-      g[i < 0 ? 5 : i + 1]?.[1].push(e);
-    }
-    return g.filter(([, list]) => list.length > 0);
-  }, [editions]);
+  const groups = useMemo(() => shelvesOf(editions ?? []), [editions]);
 
   /** Ask stays mounted once used, wherever it shows, so a conversation survives. */
   const askBlock = askUsed && (
