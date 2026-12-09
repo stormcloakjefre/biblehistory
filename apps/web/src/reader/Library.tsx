@@ -1,5 +1,5 @@
-import { Check, LayoutGrid, List } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import type { Edition } from '../api.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 
@@ -72,6 +72,9 @@ function stack(list: Edition[]): Item[] {
   return items;
 }
 
+/** The id of a shelf's place on the page, for the links at the top. */
+const shelfId = (name: string) => `shelf-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`;
+
 const VIEW_KEY = 'rlw:library-view';
 type View = 'covers' | 'list';
 type SortKey = 'title' | 'author' | 'shelf' | 'language' | 'date';
@@ -128,6 +131,16 @@ export function Library({
   const shown = ordered
     .map(([name, list]) => [name, list.filter(matches)] as [string, Edition[]])
     .filter(([, list]) => list.length > 0);
+  const [sort, setSort] = useState<Sort>({ key: 'shelf', desc: false });
+  /** Scroll to a shelf; the list is put in shelf order first so the shelf is together. */
+  const jump = (name: string) => {
+    if (view === 'list' && sort.key !== 'shelf') setSort({ key: 'shelf', desc: false });
+    requestAnimationFrame(() =>
+      document
+        .getElementById(shelfId(name))
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
+  };
   const count = groups.reduce((n, [, list]) => n + list.length, 0);
 
   const cover = (e: Edition, tone: string, label?: string | null) => (
@@ -212,10 +225,30 @@ export function Library({
           </button>
         </fieldset>
       </PanelHeader>
+      {shown.length > 1 && (
+        <nav className="shelf-jump" aria-label="Shelves">
+          {shown.map(([name]) => (
+            <a
+              key={name}
+              href={`#${shelfId(name)}`}
+              className="shelf-link"
+              onClick={(ev) => {
+                ev.preventDefault();
+                jump(name);
+              }}
+            >
+              {name}
+            </a>
+          ))}
+        </nav>
+      )}
       {shown.length === 0 && <p className="muted">Nothing in the library matches “{filter}”.</p>}
       {view === 'list' ? (
         <BookTable
-          rows={shown.flatMap(([name, list]) => list.map((e) => ({ e, shelf: name })))}
+          shelves={shown}
+          grouped={!needle}
+          sort={sort}
+          setSort={setSort}
           editionId={editionId}
           onOpen={onOpen}
         />
@@ -229,7 +262,7 @@ export function Library({
               'series' in i && open === `${name}/${i.series}`,
           );
           return (
-            <section key={name} className="shelf-row" aria-label={name}>
+            <section key={name} id={shelfId(name)} className="shelf-row" aria-label={name}>
               <h3>{name}</h3>
               <ul className="covers">
                 {items.map((item) => {
@@ -280,19 +313,43 @@ export function Library({
   );
 }
 
-/** The library as a table, sorted by any column. */
+type Sort = { key: SortKey; desc: boolean };
+type Row = { e: Edition; shelf: string };
+type TableItem = { row: Row } | { shelf: string; series: string; volumes: Edition[] };
+
+/**
+ * The library as a table, sorted by any column. A multi-volume work is one
+ * row that opens to list its volumes. Sorted by shelf, each shelf starts with
+ * a heading row the links at the top jump to.
+ */
 function BookTable({
-  rows,
+  shelves,
+  grouped,
+  sort,
+  setSort,
   editionId,
   onOpen,
 }: {
-  rows: { e: Edition; shelf: string }[];
+  shelves: [string, Edition[]][];
+  grouped: boolean;
+  sort: Sort;
+  setSort: (f: (s: Sort) => Sort) => void;
   editionId: string | undefined;
   onOpen: (id: string) => void;
 }) {
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'shelf', desc: false });
+  const [openSeries, setOpenSeries] = useState<Set<string>>(() => new Set());
   const shelfRank = new Map(SHELVES.map(([name], i) => [name, i]));
-  const value = (r: { e: Edition; shelf: string }): string | number => {
+  const items: TableItem[] = shelves.flatMap(([shelf, list]) =>
+    (grouped ? stack(list) : list.map((e) => ({ book: e }))).map(
+      (i): TableItem =>
+        'book' in i
+          ? { row: { e: i.book, shelf } }
+          : { shelf, series: i.series, volumes: i.volumes },
+    ),
+  );
+  const lead = (i: TableItem): Row =>
+    'row' in i ? i.row : { e: { ...(i.volumes[0] as Edition), title: i.series }, shelf: i.shelf };
+  const value = (r: Row): string | number => {
     switch (sort.key) {
       case 'title':
         return r.e.title.toLowerCase();
@@ -306,10 +363,12 @@ function BookTable({
         return firstYear(r.e.date_display);
     }
   };
-  const sorted = [...rows].sort((a, b) => {
-    const x = value(a);
-    const y = value(b);
-    const c = x < y ? -1 : x > y ? 1 : a.e.title.localeCompare(b.e.title);
+  const sorted = [...items].sort((a, b) => {
+    const ra = lead(a);
+    const rb = lead(b);
+    const x = value(ra);
+    const y = value(rb);
+    const c = x < y ? -1 : x > y ? 1 : ra.e.title.localeCompare(rb.e.title);
     return sort.desc ? -c : c;
   });
   const head = (key: SortKey, label: string) => (
@@ -328,6 +387,77 @@ function BookTable({
       </button>
     </th>
   );
+  const bookRow = ({ e, shelf }: Row, volume = false) => (
+    <tr
+      key={e.id}
+      className={volume ? 'book-row book-volume' : 'book-row'}
+      aria-current={e.id === editionId ? 'true' : undefined}
+    >
+      <td className="book-td">
+        <button type="button" className="link-button" onClick={() => onOpen(e.id)}>
+          {e.title}
+        </button>
+      </td>
+      <td className="book-td">{e.author ?? ''}</td>
+      <td className="book-td">{shelf}</td>
+      <td className="book-td">{e.date_display ?? ''}</td>
+      <td className="book-td">{e.language.toUpperCase()}</td>
+    </tr>
+  );
+  const rows: ReactNode[] = [];
+  let lastShelf: string | null = null;
+  for (const item of sorted) {
+    const r = lead(item);
+    if (sort.key === 'shelf' && r.shelf !== lastShelf) {
+      lastShelf = r.shelf;
+      rows.push(
+        <tr key={`shelf:${r.shelf}`} id={shelfId(r.shelf)} className="book-shelf">
+          <th colSpan={5} scope="colgroup" className="book-shelf-th">
+            {r.shelf}
+          </th>
+        </tr>,
+      );
+    }
+    if ('row' in item) {
+      rows.push(bookRow(item.row));
+      continue;
+    }
+    const key = `${item.shelf}/${item.series}`;
+    const isOpen = openSeries.has(key);
+    const toggle = () =>
+      setOpenSeries((s) => {
+        const next = new Set(s);
+        if (isOpen) next.delete(key);
+        else next.add(key);
+        return next;
+      });
+    rows.push(
+      <tr key={key} className="book-row book-series">
+        <td className="book-td">
+          <button
+            type="button"
+            className="link-button series-toggle"
+            aria-expanded={isOpen}
+            onClick={toggle}
+          >
+            {isOpen ? (
+              <ChevronDown size={14} className="series-chevron" />
+            ) : (
+              <ChevronRight size={14} className="series-chevron" />
+            )}
+            <span>
+              {item.series} <span className="muted">· {item.volumes.length} volumes</span>
+            </span>
+          </button>
+        </td>
+        <td className="book-td">{r.e.author ?? ''}</td>
+        <td className="book-td">{item.shelf}</td>
+        <td className="book-td">{r.e.date_display ?? ''}</td>
+        <td className="book-td">{r.e.language.toUpperCase()}</td>
+      </tr>,
+    );
+    if (isOpen) for (const e of item.volumes) rows.push(bookRow({ e, shelf: item.shelf }, true));
+  }
   return (
     <table className="book-table">
       <thead>
@@ -339,25 +469,7 @@ function BookTable({
           {head('language', 'Language')}
         </tr>
       </thead>
-      <tbody>
-        {sorted.map(({ e, shelf }) => (
-          <tr
-            key={e.id}
-            className="book-row"
-            aria-current={e.id === editionId ? 'true' : undefined}
-          >
-            <td className="book-td">
-              <button type="button" className="link-button" onClick={() => onOpen(e.id)}>
-                {e.title}
-              </button>
-            </td>
-            <td className="book-td">{e.author ?? ''}</td>
-            <td className="book-td">{shelf}</td>
-            <td className="book-td">{e.date_display ?? ''}</td>
-            <td className="book-td">{e.language.toUpperCase()}</td>
-          </tr>
-        ))}
-      </tbody>
+      <tbody>{rows}</tbody>
     </table>
   );
 }
