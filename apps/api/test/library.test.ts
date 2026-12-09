@@ -95,6 +95,26 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     ).toEqual({
       status: 'unchanged',
       editionId: (first as { editionId: string }).editionId,
+      markupUpdated: 0,
+    });
+    // A newer importer reading more from the same file (Strong's numbers) adds
+    // that to the markup, leaving the text alone.
+    const same = bibleFile('For God so loved the world.');
+    const richer = bibleFile('For \\w God|strong="G2316"\\w* so loved the world.');
+    expect(
+      await loadEdition(h.admin, bibleEntry, { ...same, edition: richer.edition }, storage),
+    ).toMatchObject({ status: 'unchanged', markupUpdated: 1 });
+    const v16 = (
+      await h.admin.query(
+        `select text, markup from library.passage where passage_key = 'John.3.16'`,
+      )
+    ).rows[0];
+    expect(v16.text).toBe('For God so loved the world.');
+    expect(v16.markup).toContainEqual({
+      start: 4,
+      end: 7,
+      type: 'word',
+      attrs: { strong: 'G2316' },
     });
     await expect(
       loadEdition(h.admin, bibleEntry, bibleFile('Changed text.'), storage),
@@ -281,6 +301,65 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     const after = (await get('/api/library/guide?ref=John.3.16', member)).json();
     expect(after.discussed).toHaveLength(1);
     expect((await get('/api/library/guide?ref=grace', member)).statusCode).toBe(400);
+  });
+
+  it("studies a word by its Strong's number: the lexicon, and where the Bible uses it", async () => {
+    const entry: CatalogueEntry = {
+      ...bibleEntry,
+      key: 'test-strongs',
+      edition: { ...bibleEntry.edition, title: 'Test Strongs', abbreviation: 'TS' },
+    };
+    const usfm = `\\id JHN\n\\c 1\n\\p\n\\v 1 In the beginning was the \\w Word|strong="G3056"\\w*, and the \\w Word|strong="G3056"\\w* was with God.\n\\v 2 The same was in the beginning.\n\\c 2\n\\p\n\\v 22 they believed the \\w saying|strong="G03056"\\w*.`;
+    await loadEdition(
+      h.admin,
+      entry,
+      {
+        original: { bytes: enc(usfm), filename: 's.zip', mediaType: 'application/zip' },
+        terms: TERMS,
+        edition: parseUsfmEdition([{ name: 'JHN.usfm', content: usfm }]),
+      },
+      storage,
+    );
+    expect((await get('/api/library/word?strong=G3056', member)).json()).toMatchObject({
+      entry: null,
+      count: 3,
+    });
+    await h.admin.query(
+      `insert into library.dataset (key, title, source_url, license_name, rights_basis,
+         attribution_text, share_alike, sha256, storage_key, byte_size, terms_sha256, terms_storage_key)
+       values ('test-greek-lexicon', 'Test lexicon', 'https://example.org/g.js', 'CC BY-SA',
+         'Test fixture', 'Test lexicon.', true, '\\x00', 'k', 1, '\\x00', 'k')`,
+    );
+    await h.admin.query(
+      `insert into library.lexicon_entry (strong, dataset, lemma, transliteration, definition, kjv_usage)
+       values ('G3056', 'test-greek-lexicon', 'λόγος', 'lógos', 'something said', 'word, saying')`,
+    );
+    const word = (await get('/api/library/word?strong=g03056', member)).json();
+    expect(word.entry).toMatchObject({
+      strong: 'G3056',
+      lemma: 'λόγος',
+      definition: 'something said',
+      attribution: 'Test lexicon.',
+    });
+    expect(word.edition.abbreviation).toBe('TS');
+    expect(word.renderings).toEqual([
+      { text: 'word', count: 2 },
+      { text: 'saying', count: 1 },
+    ]);
+    expect(
+      word.occurrences.map((o: { label: string; spans: number[][] }) => [o.label, o.spans]),
+    ).toEqual([
+      [
+        'John 1:1',
+        [
+          [25, 29],
+          [39, 43],
+        ],
+      ],
+      ['John 2:22', [[18, 24]]],
+    ]);
+    expect((await get('/api/library/word?strong=G9999', member)).statusCode).toBe(404);
+    expect((await get('/api/library/word?strong=grace', member)).statusCode).toBe(400);
   });
 });
 

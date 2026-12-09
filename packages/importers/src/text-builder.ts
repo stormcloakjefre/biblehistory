@@ -40,6 +40,21 @@ export class TextBuilder {
     this.stack.push({ type, start: this.len, ...(attrs ? { attrs } : {}) });
   }
 
+  /** Set the attributes of the innermost open span of this type (known only after its text, as in USFM's \\w word|strong="…"). */
+  setAttrs(type: string, attrs: Span['attrs']) {
+    const s = this.stack.findLast((x) => x.type === type);
+    if (s) s.attrs = { ...s.attrs, ...attrs };
+  }
+
+  /** Close the innermost open span of this type, keeping it only if it has attributes. */
+  closeIfAttrs(type: string) {
+    const i = this.stack.findLastIndex((x) => x.type === type);
+    const s = this.stack[i];
+    if (!s) return;
+    if (s.attrs) this.close(type);
+    else this.stack.splice(i, 1);
+  }
+
   close(type: string) {
     for (let i = this.stack.length - 1; i >= 0; i--) {
       const s = this.stack[i];

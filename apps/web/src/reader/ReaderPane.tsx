@@ -51,11 +51,12 @@ import { Parallel, parallelChoices, useParallelEdition } from './Parallel.tsx';
 import { Passages } from './Passages.tsx';
 import type { PaintedHighlight } from './PassageText.tsx';
 import { firstShown, usePaging, useReadingMode } from './paging.ts';
-import { forgetGuideRef, setPanel, useGuideRef, useReaderPanel } from './panels.ts';
+import { forgetGuideRef, setPanel, useGuideRef, useReaderPanel, useWordStrong } from './panels.ts';
 import { GhostSelect, ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
+import { WordStudy } from './WordStudy.tsx';
 
 const PLACE = 'rlw.reader.place';
 
@@ -136,6 +137,7 @@ export function ReaderPane() {
   const panel = useReaderPanel();
   /** The passage the Passage Guide was opened for; otherwise it follows the reader. */
   const guideRef = useGuideRef();
+  const wordStrong = useWordStrong();
   // Closing the guide forgets its passage, so it next opens where the reader is.
   useEffect(() => {
     if (panel !== 'guide' && guideRef) forgetGuideRef();
@@ -303,7 +305,11 @@ export function ReaderPane() {
    * can read a passage and your notes on it together; the rest take the text's place. */
   const docked =
     (parallel ? frameWidth >= 1320 : roomy) &&
-    (panel === 'marks' || panel === 'ask' || panel === 'elsewhere' || panel === 'guide');
+    (panel === 'marks' ||
+      panel === 'ask' ||
+      panel === 'elsewhere' ||
+      panel === 'guide' ||
+      panel === 'word');
   /** The panel in the text's place, if any. */
   const shown = docked ? null : panel;
 
@@ -890,6 +896,8 @@ export function ReaderPane() {
               onOpenMark={openMark}
               onClose={closePanels}
             />
+          ) : shown === 'word' ? (
+            <WordStudy strong={wordStrong} editionId={editionId} onClose={closePanels} />
           ) : checking && hasPages && editionId && sectionId && !results ? (
             <div className="reader-text">
               <CheckText
@@ -1062,6 +1070,9 @@ export function ReaderPane() {
                 onOpenMark={openMark}
                 onClose={closePanels}
               />
+            )}
+            {panel === 'word' && (
+              <WordStudy strong={wordStrong} editionId={editionId} onClose={closePanels} />
             )}
           </aside>
         )}

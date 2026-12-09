@@ -3,7 +3,8 @@
  * eBible.org. One passage per verse, headings as heading passages, and the
  * formatting a reader needs (paragraphs, poetry lines, translator's
  * additions, words of Jesus, the divine name, footnotes) as spans.
- * Strong's numbers and other word-level attributes are left out.
+ * Strong's numbers on words (\\w word|strong="H7225"\\w*) are kept as 'word'
+ * spans, for word study; other word-level attributes are left out.
  */
 import { bibleOrd, bookByUsfm } from '@rlw/core';
 import type { ImportedEdition, ImportedPassage, ImportedSection } from './model.ts';
@@ -44,6 +45,27 @@ const NOTE_TEXT = /^(ft|fq|fqa|fk|fl|fw|fv|fdc|xt|xq|xk|xta|xop|xdc|xot|xnt)$/;
 // (USFM's delimiter), not to the text: "(\\w and\\w*" reads "(and".
 const TOKEN = /\\(\+?[a-z][a-z0-9]*(?:\*|(?=\s)\s?|))|([^\\]+)/g;
 
+/** Brackets a word's attributes in the text while it is tokenised (never in USFM itself). */
+const ATTR = '\u0001';
+const WORD_ATTRS = new RegExp(`${ATTR}([^${ATTR}]*)${ATTR}`);
+
+/**
+ * A word's Strong's numbers (and lemma, when given) from its USFM attributes.
+ * 'H0430' → 'H430', 'G3056' stays; letters after the number (eBible's
+ * 'H0853a') are dropped, as the lexicons number entries without them.
+ */
+export function wordAttrs(source: string): Record<string, string> | null {
+  const attr = (name: string) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(source)?.[1];
+  const strong = (attr('strong') ?? '')
+    .split(/[\s,]+/)
+    .map((n) => /^([HG])0*(\d{1,5})[a-z]?$/i.exec(n.trim()))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => `${(m[1] as string).toUpperCase()}${m[2]}`);
+  if (strong.length === 0) return null;
+  const lemma = attr('lemma');
+  return { strong: [...new Set(strong)].join(' '), ...(lemma ? { lemma } : {}) };
+}
+
 export interface UsfmFile {
   name: string;
   content: string;
@@ -66,9 +88,12 @@ export function parseUsfmEdition(files: UsfmFile[]): ImportedEdition {
 }
 
 function parseBook(file: UsfmFile, bookNum: number, osis: string, out: ImportedEdition) {
-  // Word-level attributes (\w word|strong="H1234"\w*) are dropped; "~" is a no-break space.
+  // A word's attributes (\w word|strong="H1234"\w*) are set aside between
+  // ATTR marks, to be read with the word; other markers' attributes are
+  // dropped. "~" is a no-break space.
   const content = file.content
     .replace(/^﻿/, '')
+    .replace(/\|([^\\|]*?)(?=\\\+?w\*)/g, `${ATTR}$1${ATTR}`)
     .replace(/\|[^\\|]*?(?=\\\+?[a-z][a-z0-9]*\*)/g, '')
     .replace(/~/g, ' ')
     .replace(/\/\//g, '');
@@ -182,6 +207,12 @@ function parseBook(file: UsfmFile, bookNum: number, osis: string, out: ImportedE
         t = t.slice(skipChars);
         skipChars = 0;
       }
+      const attrs = WORD_ATTRS.exec(t);
+      if (attrs) {
+        t = t.replace(attrs[0], '');
+        const word = wordAttrs(attrs[1] as string);
+        if (word && !note && !skipping) target()?.setAttrs('word', word);
+      }
       if (lineMarker) {
         const nl = t.indexOf('\n');
         if (nl === -1) {
@@ -241,6 +272,13 @@ function parseBook(file: UsfmFile, bookNum: number, osis: string, out: ImportedE
     if (base === 'fig' || base === 'rq' || base === 'ndx' || base === 'jmp') {
       // Figures and inline quotation references: content left out.
       if (base === 'fig' || base === 'rq') skipping = !closing;
+      continue;
+    }
+
+    if (base === 'w') {
+      // A word with Strong's numbers becomes a 'word' span; any other word is plain text.
+      if (closing) target()?.closeIfAttrs('word');
+      else target()?.open('word');
       continue;
     }
 
@@ -332,7 +370,7 @@ function parseBook(file: UsfmFile, bookNum: number, osis: string, out: ImportedE
       target()?.open(charType);
       continue;
     }
-    // \w, \+w and other word or table-cell markers: their text is kept as plain text.
+    // Table cells and other markers: their text is kept as plain text.
     if (/^(tc|th|tcr|thr)\d*$/.test(base)) target()?.append(' ');
   }
   endLine();

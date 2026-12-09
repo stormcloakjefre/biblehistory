@@ -6,6 +6,12 @@ export {
   parseCrossReferences,
 } from './crossrefs.ts';
 export { type Fetched, fetchEntry } from './fetch.ts';
+export {
+  LEXICONS,
+  type LexiconEntry,
+  loadLexicons,
+  parseStrongsDictionary,
+} from './lexicon.ts';
 export { EXTERNAL_RESOURCES, type ExternalResource, loadExternalResources } from './links.ts';
 export { type LoadResult, loadEdition, PIPELINE_VERSION } from './load.ts';
 export type {

@@ -247,6 +247,45 @@ export const fetchGuide = (ref: string, editionId?: string | null) =>
     `/api/library/guide?ref=${encodeURIComponent(ref)}${editionId ? `&edition=${editionId}` : ''}`,
   );
 
+/** A Strong's lexicon entry. */
+export interface LexiconEntry {
+  strong: string;
+  lemma: string;
+  transliteration: string | null;
+  pronunciation: string | null;
+  definition: string | null;
+  kjv_usage: string | null;
+  derivation: string | null;
+  attribution: string;
+}
+
+export interface WordStudy {
+  strong: string;
+  entry: LexiconEntry | null;
+  /** The Bible the uses are listed from. */
+  edition: { edition_id: string; abbreviation: string | null; title: string } | null;
+  /** Every Bible that marks this word, with how often it is used there. */
+  editions: { edition_id: string; abbreviation: string | null; title: string; count: number }[];
+  count: number;
+  /** How that Bible renders the word, most often first. */
+  renderings: { text: string; count: number }[];
+  occurrences: {
+    passage_id: string;
+    section_id: string;
+    passage_key: string;
+    label: string;
+    text: string;
+    /** Where the word is in the verse (code points). */
+    spans: [number, number][];
+  }[];
+}
+
+export const fetchWord = (strong: string, editionId?: string | null) =>
+  request<WordStudy>(
+    'GET',
+    `/api/library/word?strong=${encodeURIComponent(strong)}${editionId ? `&edition=${editionId}` : ''}`,
+  );
+
 // ------------------------------------------------------------ document versions
 export interface Revision {
   id: string;

@@ -23,7 +23,7 @@ export type LoadResult =
       pages: number;
       warnings: number;
     }
-  | { status: 'unchanged'; editionId: string };
+  | { status: 'unchanged'; editionId: string; markupUpdated: number };
 
 export async function loadEdition(
   client: pg.Client | pg.PoolClient,
@@ -59,7 +59,8 @@ export async function loadEdition(
       if (existing.sha256?.equals(original.sha256)) {
         // Editions imported before covers were kept get theirs now.
         await addCover(client, existing.id, fetched.cover, storageDir);
-        return { status: 'unchanged', editionId: existing.id };
+        const markupUpdated = await refreshMarkup(client, existing.id, fetched.edition.passages);
+        return { status: 'unchanged', editionId: existing.id, markupUpdated };
       }
       throw new Error(
         `${entry.key}: the source has changed since it was imported. Re-importing changed text needs anchor reconciliation (architecture §4.4), which is not built yet.`,
@@ -232,6 +233,36 @@ export async function loadEdition(
     await client.query('rollback').catch(() => {});
     throw err;
   }
+}
+
+/**
+ * When a newer importer reads more from the same source (Strong's numbers,
+ * say), passages whose text is unchanged get its markup. The text is not
+ * touched, so nothing anchored to it moves. Returns how many changed.
+ */
+async function refreshMarkup(
+  client: pg.Client | pg.PoolClient,
+  editionId: string,
+  passages: Fetched['edition']['passages'],
+): Promise<number> {
+  let changed = 0;
+  for (let i = 0; i < passages.length; i += BATCH) {
+    const chunk = passages.slice(i, i + BATCH);
+    const r = await client.query(
+      `update library.passage p set markup = t.markup
+         from unnest($2::text[], $3::text[], $4::jsonb[]) as t(key, text, markup)
+        where p.edition_id = $1 and p.passage_key = t.key and p.text = t.text
+          and p.markup is distinct from t.markup`,
+      [
+        editionId,
+        chunk.map((p) => p.key),
+        chunk.map((p) => p.text),
+        chunk.map((p) => JSON.stringify(p.markup)),
+      ],
+    );
+    changed += r.rowCount ?? 0;
+  }
+  return changed;
 }
 
 /** Keeps the source's cover picture with the edition (once; it never changes). */
