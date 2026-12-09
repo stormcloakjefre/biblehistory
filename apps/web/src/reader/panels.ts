@@ -8,6 +8,7 @@ import { useSyncExternalStore } from 'react';
 export type ReaderPanel =
   | 'library'
   | 'guide'
+  | 'word'
   | 'ask'
   | 'marks'
   | 'downloads'
@@ -74,5 +75,28 @@ export function useGuideRef(): string | null {
       return () => guideListeners.delete(l);
     },
     () => guideRef,
+  );
+}
+
+/** The Strong's number the word study is about ('G3056'). */
+let wordStrong: string | null = null;
+const wordListeners = new Set<() => void>();
+
+/** Open the word study for a Strong's number. */
+export function openWord(strong: string) {
+  if (strong !== wordStrong) {
+    wordStrong = strong;
+    for (const l of wordListeners) l();
+  }
+  setPanel('word');
+}
+
+export function useWordStrong(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      wordListeners.add(l);
+      return () => wordListeners.delete(l);
+    },
+    () => wordStrong,
   );
 }

@@ -9,11 +9,13 @@ import { useSession, useStoreQuery } from '../session.ts';
 import { insertCitation, useActiveEditor } from '../writing/activeEditor.ts';
 import { runResearch } from './Ask.tsx';
 import { useAiAvailable } from './aiStatus.ts';
-import { openGuide } from './panels.ts';
+import { openGuide, openWord } from './panels.ts';
 
 interface Selected {
   /** The verses, for the Passage Guide; null outside the Bible. */
   guide: string | null;
+  /** The Strong's number of the (first) selected word, in a Bible that marks them. */
+  strong: string | null;
   text: string;
   reference: string;
   anchor: AnchorDraft;
@@ -50,6 +52,14 @@ function bibleReference(first: Passage, last: Passage, edition: Edition): string
   if (a.chapter !== b.chapter) ref += `–${b.chapter}:${lastVerse}`;
   else if (lastVerse !== a.verse) ref += `–${lastVerse}`;
   return `${ref}, ${edition.abbreviation ?? edition.title}`;
+}
+
+/** The Strong's number of the first marked word the selection touches, if any. */
+function strongAt(first: Passage, start: number, end: number | null): string | null {
+  const word = first.markup.find(
+    (m) => m.type === 'word' && m.attrs?.strong && m.end > start && (end === null || m.start < end),
+  );
+  return word?.attrs?.strong?.split(' ')[0] ?? null;
 }
 
 /** The printed page at a point: the passage's first page, moved on by any page break before it. */
@@ -138,6 +148,7 @@ export function SelectionBar({
         text: anchor.exact.replace(/\n/g, ' '),
         reference,
         guide: guideReference(first, last),
+        strong: strongAt(first, span.start.offset, first === last ? span.end.offset : null),
         anchor,
         top: rect.top - box.top + root.scrollTop,
         bottom: rect.bottom - box.top + root.scrollTop,
@@ -316,6 +327,17 @@ export function SelectionBar({
             onClick={() => openGuide(selected.guide)}
           >
             Guide
+          </button>
+        )}
+        {selected.strong && (
+          <button
+            type="button"
+            className="quiet"
+            title="The Hebrew or Greek word behind this one, its meaning, and where else it is used"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => selected.strong && openWord(selected.strong)}
+          >
+            Word
           </button>
         )}
         {(editor || ai !== false) && (

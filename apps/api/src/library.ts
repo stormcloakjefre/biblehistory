@@ -9,6 +9,7 @@
  *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
  *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
  *   GET /api/library/guide?ref=Jn 3:16                    Passage Guide: the passage in each Bible, and what discusses it
+ *   GET /api/library/word?strong=G3056&edition=…          word study: a Strong's number's lexicon entry and where it is used
  *   GET /api/library/elsewhere                            sources the library links to but does not hold
  *   GET /api/library/editions/:id/package                 the whole edition, for reading offline
  *   GET /api/library/package-versions?ids=a,b             current package version of downloaded editions
@@ -326,6 +327,120 @@ export function registerLibrary(
           // Cites just these verses (or a few around them), not a whole chapter or more.
           exact: (width as number) < 1000,
         })),
+      };
+    });
+  });
+
+  /**
+   * Word study for a Strong's number: its lexicon entry, and the verses that
+   * use it in one Bible (`edition` if it marks this word, else the Bible
+   * that uses it most), with how that Bible renders it.
+   */
+  app.get('/api/library/word', { preHandler: requireUser }, async (req, reply) => {
+    const q = z
+      .object({
+        strong: z.string().regex(/^[HGhg]0*[1-9]\d{0,4}$/),
+        edition: z.uuid().optional(),
+      })
+      .parse(req.query);
+    const strong = `${q.strong[0]?.toUpperCase()}${Number(q.strong.slice(1))}`;
+    return withUser(db, uid(req), async (tx) => {
+      const entry =
+        (
+          await sql<Record<string, string | null>>`
+            select l.strong, l.lemma, l.transliteration, l.pronunciation, l.definition,
+                   l.kjv_usage, l.derivation, d.attribution_text as attribution
+              from library.lexicon_entry l join library.dataset d on d.key = l.dataset
+             where l.strong = ${strong}`.execute(tx)
+        ).rows[0] ?? null;
+      const editions = (
+        await sql<{ edition_id: string; abbreviation: string | null; title: string; n: number }>`
+          select o.edition_id, e.abbreviation, e.title, count(*)::int as n
+            from library.word_occurrence o join library.edition e on e.id = o.edition_id
+           where o.strong = ${strong}
+           group by o.edition_id, e.abbreviation, e.title
+           order by count(*) desc`.execute(tx)
+      ).rows;
+      const ed = editions.find((e) => e.edition_id === q.edition) ?? editions[0];
+      if (!entry && !ed) return reply.code(404).send({ error: 'not_found' });
+      if (!ed)
+        return {
+          strong,
+          entry,
+          edition: null,
+          editions: [],
+          count: 0,
+          renderings: [],
+          occurrences: [],
+        };
+      const words = (
+        await sql<{
+          passage_id: string;
+          section_id: string;
+          passage_key: string;
+          canon_ref: string | null;
+          text: string;
+          start: number;
+          end: number;
+          word: string;
+        }>`
+          select p.id as passage_id, p.section_id, p.passage_key, p.canon_ref, p.text,
+                 o.span_start as start, o.span_end as end,
+                 substr(p.text, o.span_start + 1, o.span_end - o.span_start) as word
+            from library.word_occurrence o join library.passage p on p.id = o.passage_id
+           where o.strong = ${strong} and o.edition_id = ${ed.edition_id}::uuid
+           order by p.seq, o.span_start`.execute(tx)
+      ).rows;
+      const renderings = new Map<string, number>();
+      for (const w of words) {
+        const form = w.word
+          .toLowerCase()
+          .replace(/[^\p{L}\p{M}' -]/gu, '')
+          .trim();
+        if (form) renderings.set(form, (renderings.get(form) ?? 0) + 1);
+      }
+      // One row per verse, with every place the word is in it.
+      const verses: {
+        passage_id: string;
+        section_id: string;
+        passage_key: string;
+        label: string;
+        text: string;
+        spans: [number, number][];
+      }[] = [];
+      for (const w of words) {
+        const last = verses.at(-1);
+        if (last?.passage_id === w.passage_id) {
+          last.spans.push([w.start, w.end]);
+          continue;
+        }
+        if (verses.length === 300) break;
+        const ref = w.canon_ref ? parseReference(w.canon_ref) : null;
+        verses.push({
+          passage_id: w.passage_id,
+          section_id: w.section_id,
+          passage_key: w.passage_key,
+          label: ref ? formatReference(ref) : w.passage_key,
+          text: w.text,
+          spans: [[w.start, w.end]],
+        });
+      }
+      return {
+        strong,
+        entry,
+        edition: { edition_id: ed.edition_id, abbreviation: ed.abbreviation, title: ed.title },
+        editions: editions.map(({ edition_id, abbreviation, title, n }) => ({
+          edition_id,
+          abbreviation,
+          title,
+          count: n,
+        })),
+        count: ed.n,
+        renderings: [...renderings]
+          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+          .slice(0, 12)
+          .map(([text, count]) => ({ text, count })),
+        occurrences: verses,
       };
     });
   });

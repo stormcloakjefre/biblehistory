@@ -1,9 +1,10 @@
 /**
- * pnpm --filter @rlw/importers import <key …|all|links|crossrefs> [--from <folder>]
+ * pnpm --filter @rlw/importers import <key …|all|links|crossrefs|lexicon> [--from <folder>]
  *
  * `links` refreshes the list of sources elsewhere (metadata and links only);
- * `crossrefs` loads the OpenBible.info cross-references;
- * `all` imports every text and both of those.
+ * `crossrefs` loads the OpenBible.info cross-references; `lexicon` loads
+ * Strong's Hebrew and Greek dictionaries; `all` imports every text and all
+ * of those.
  *
  * Connects with DATABASE_ADMIN_URL (the schema owner) and stores original
  * files under STORAGE_DIR. --from reads already-downloaded files instead of
@@ -15,6 +16,7 @@ import pg from 'pg';
 import { CATALOGUE, catalogueEntry } from './catalogue.ts';
 import { loadCrossReferences } from './crossrefs.ts';
 import { fetchEntry } from './fetch.ts';
+import { loadLexicons } from './lexicon.ts';
 import { loadExternalResources } from './links.ts';
 import { loadEdition } from './load.ts';
 
@@ -24,7 +26,7 @@ const from = fromAt >= 0 ? args[fromAt + 1] : undefined;
 const keys = args.filter((a, i) => !a.startsWith('--') && (fromAt < 0 || i !== fromAt + 1));
 
 if (keys.length === 0) {
-  console.log('Usage: import <key …|all|links|crossrefs> [--from <folder>]\n\nSources:');
+  console.log('Usage: import <key …|all|links|crossrefs|lexicon> [--from <folder>]\n\nSources:');
   for (const e of CATALOGUE)
     console.log(
       `  ${e.key.padEnd(22)} ${e.edition.title}${e.ownerPrivate ? ' (private to the owner)' : ''}`,
@@ -39,7 +41,7 @@ if (!url || !storageDir) {
   console.error('DATABASE_ADMIN_URL and STORAGE_DIR must be set');
   process.exit(1);
 }
-const SPECIAL = ['all', 'links', 'crossrefs'];
+const SPECIAL = ['all', 'links', 'crossrefs', 'lexicon'];
 const unknown = keys.filter((k) => !SPECIAL.includes(k) && !catalogueEntry(k));
 if (unknown.length > 0) {
   console.error(`unknown source: ${unknown.join(', ')}`);
@@ -47,6 +49,7 @@ if (unknown.length > 0) {
 }
 const withLinks = keys.includes('all') || keys.includes('links');
 const withCrossRefs = keys.includes('all') || keys.includes('crossrefs');
+const withLexicon = keys.includes('all') || keys.includes('lexicon');
 const entries = keys.includes('all')
   ? CATALOGUE
   : keys
@@ -71,13 +74,29 @@ try {
       console.error(`crossrefs: ${(err as Error).message}`);
     }
   }
+  if (withLexicon) {
+    try {
+      for (const r of await loadLexicons(client, storageDir, from))
+        console.log(
+          r.status === 'unchanged'
+            ? `${r.key}: already imported, unchanged`
+            : `${r.key}: ${r.entries} entries`,
+        );
+    } catch (err) {
+      failed = true;
+      console.error(`lexicon: ${(err as Error).message}`);
+    }
+  }
   for (const entry of entries) {
     const t0 = Date.now();
     try {
       const fetched = await fetchEntry(entry, from);
       const result = await loadEdition(client, entry, fetched, storageDir);
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
-      if (result.status === 'unchanged') console.log(`${entry.key}: already imported, unchanged`);
+      if (result.status === 'unchanged')
+        console.log(
+          `${entry.key}: already imported, unchanged${result.markupUpdated ? ` (formatting updated in ${result.markupUpdated} passages)` : ''}`,
+        );
       else
         console.log(
           `${entry.key}: ${result.passages} passages, ${result.sections} sections, ${result.pages} pages, ${result.warnings} warnings (${secs}s)`,

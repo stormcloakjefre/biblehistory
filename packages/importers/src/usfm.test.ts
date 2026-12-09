@@ -27,9 +27,19 @@ describe('USFM importer', () => {
     expect(v.markup).toContainEqual({ start: 18, end: 21, type: 'added' });
   });
 
-  it("drops Strong's attributes but keeps the word", () => {
-    const ed = book('\\c 1\n\\p\n\\v 1 \\w In|strong="G1722"\\w* \\w beginning|strong="G746"\\w*');
-    expect(verse(ed, 'John.1.1').text).toBe('In beginning');
+  it("keeps Strong's numbers as word spans, and the words as text", () => {
+    const ed = book(
+      '\\c 1\n\\p\n\\v 1 \\w In|strong="G1722"\\w* \\w the beginning|strong="G0746" lemma="ἀρχή"\\w* was \\wj \\+w Word|strong="G3056"\\+w*\\wj* \\w and|x-morph="C"\\w* \\w God|strong="H0430a,H0853"\\w*.',
+    );
+    const v = verse(ed, 'John.1.1');
+    expect(v.text).toBe('In the beginning was Word and God.');
+    expect(v.markup.filter((m) => m.type === 'word')).toEqual([
+      { start: 0, end: 2, type: 'word', attrs: { strong: 'G1722' } },
+      { start: 3, end: 16, type: 'word', attrs: { strong: 'G746', lemma: 'ἀρχή' } },
+      { start: 21, end: 25, type: 'word', attrs: { strong: 'G3056' } },
+      { start: 30, end: 33, type: 'word', attrs: { strong: 'H430 H853' } },
+    ]);
+    expect(v.markup).toContainEqual({ start: 21, end: 25, type: 'words_of_jesus' });
   });
 
   it('turns footnotes into note points with their text', () => {

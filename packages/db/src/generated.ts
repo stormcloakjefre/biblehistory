@@ -314,6 +314,17 @@ export interface LibraryIngestionRun {
   status: Generated<string>;
 }
 
+export interface LibraryLexiconEntry {
+  dataset: string;
+  definition: string | null;
+  derivation: string | null;
+  kjv_usage: string | null;
+  lemma: string;
+  pronunciation: string | null;
+  strong: string;
+  transliteration: string | null;
+}
+
 export interface LibraryPage {
   edition_id: string;
   height: number | null;
@@ -399,6 +410,14 @@ export interface LibrarySourceFile {
   role: string;
   sha256: Buffer;
   storage_key: string;
+}
+
+export interface LibraryWordOccurrence {
+  edition_id: string;
+  passage_id: string;
+  span_end: number;
+  span_start: number;
+  strong: string;
 }
 
 export interface LibraryWork {
@@ -658,6 +677,7 @@ export interface DB {
   "library.edition_package": LibraryEditionPackage;
   "library.external_resource": LibraryExternalResource;
   "library.ingestion_run": LibraryIngestionRun;
+  "library.lexicon_entry": LibraryLexiconEntry;
   "library.page": LibraryPage;
   "library.passage": LibraryPassage;
   "library.passage_revision": LibraryPassageRevision;
@@ -665,6 +685,7 @@ export interface DB {
   "library.scripture_mention": LibraryScriptureMention;
   "library.section": LibrarySection;
   "library.source_file": LibrarySourceFile;
+  "library.word_occurrence": LibraryWordOccurrence;
   "library.work": LibraryWork;
   "library.work_author": LibraryWorkAuthor;
   "study.anchor": StudyAnchor;
