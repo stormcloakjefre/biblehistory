@@ -200,6 +200,56 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     );
     expect((await manifest(owner))[0].content_hash).not.toBe(expected);
   });
+
+  it('gathers a passage guide: the verse in each Bible, and what cites it', async () => {
+    const xml = `<ThML><ThML.body><div1 title="Homily I" type="Homily" id="h1">
+      <p id="h1-p1">Of <scripRef passage="John 3:16" osisRef="Bible:John.3.16">this verse</scripRef> much is said.</p>
+      <p id="h1-p2">The whole of <scripRef osisRef="Bible:John.3">the chapter</scripRef> teaches it.</p>
+      <p id="h1-p3">And <scripRef osisRef="Bible:Gen.1.1">Genesis</scripRef> is elsewhere.</p>
+    </div1></ThML.body></ThML>`;
+    const entry: CatalogueEntry = {
+      ...thmlEntry,
+      key: 'test-homilies',
+      work: { title: 'Homilies on John', kind: 'patristic', originalLanguage: 'grc' },
+      edition: { title: 'Test Homilies', abbreviation: 'TH', language: 'en', ftsConfig: 'english' },
+      rights: { status: 'public_domain', basis: 'Test fixture' },
+      ownerPrivate: false,
+    };
+    await loadEdition(
+      h.admin,
+      entry,
+      {
+        original: { bytes: enc(xml), filename: 'homilies.xml', mediaType: 'application/xml' },
+        terms: { ...TERMS, filename: 'terms.html' },
+        edition: parseThml(xml),
+      },
+      storage,
+    );
+    const guide = (
+      await get(`/api/library/guide?ref=${encodeURIComponent('Jn 3:16')}`, member)
+    ).json();
+    expect(guide.label).toBe('John 3:16');
+    expect(guide.editions).toEqual([
+      expect.objectContaining({
+        abbreviation: 'TB',
+        passages: [expect.objectContaining({ passage_key: 'John.3.16' })],
+      }),
+    ]);
+    expect(guide.discussed.map((d: { text: string; exact: boolean }) => [d.text, d.exact])).toEqual(
+      [
+        ['Of this verse much is said.', true],
+        ['The whole of the chapter teaches it.', false],
+      ],
+    );
+    // A re-import that drops a reference drops it from the guide too.
+    await h.admin.query(
+      `update library.passage set markup = '[]' where passage_key = 'h1-p1'
+         and edition_id = (select id from library.edition where abbreviation = 'TH')`,
+    );
+    const after = (await get('/api/library/guide?ref=John.3.16', member)).json();
+    expect(after.discussed).toHaveLength(1);
+    expect((await get('/api/library/guide?ref=grace', member)).statusCode).toBe(400);
+  });
 });
 
 describe.skipIf(!integrationEnabled)('reference jump and search (integration)', () => {

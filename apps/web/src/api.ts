@@ -192,6 +192,41 @@ export const fetchElsewhere = () =>
     (r) => r.resources,
   );
 
+export interface GuideEdition {
+  edition_id: string;
+  abbreviation: string | null;
+  title: string;
+  language: string;
+  section_id: string;
+  passages: { id: string; passage_key: string; text: string }[];
+}
+
+export interface GuideMention {
+  edition_id: string;
+  abbreviation: string | null;
+  edition_title: string;
+  work_title: string;
+  work_kind: string;
+  author: string | null;
+  section_id: string | null;
+  section_label: string | null;
+  section_title: string | null;
+  passage_id: string;
+  passage_key: string;
+  text: string;
+  /** Where the citation is in the paragraph's text. */
+  span_start: number;
+  /** Cites these verses, not the whole chapter or more. */
+  exact: boolean;
+}
+
+/** The Passage Guide for a reference (a verse, a few verses or a chapter). */
+export const fetchGuide = (ref: string) =>
+  request<{ label: string; editions: GuideEdition[]; discussed: GuideMention[] }>(
+    'GET',
+    `/api/library/guide?ref=${encodeURIComponent(ref)}`,
+  );
+
 // ------------------------------------------------------------ document versions
 export interface Revision {
   id: string;

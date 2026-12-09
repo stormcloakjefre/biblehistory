@@ -1,6 +1,7 @@
 import {
   Bookmark,
   BookOpen,
+  Compass,
   Download,
   Globe,
   LibraryBig,
@@ -19,6 +20,12 @@ export type Mode = 'read' | 'both' | 'write';
 /** The study tools, in the order they appear in the sidebar and the phone's More menu. */
 export const STUDY_TOOLS: { panel: ReaderPanel; label: string; hint: string; icon: LucideIcon }[] =
   [
+    {
+      panel: 'guide',
+      label: 'Passage guide',
+      hint: 'Everything the library holds on the verse you are reading',
+      icon: Compass,
+    },
     {
       panel: 'marks',
       label: 'Marks',
