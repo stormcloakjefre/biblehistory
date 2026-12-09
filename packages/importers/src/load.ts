@@ -57,8 +57,13 @@ export async function loadEdition(
     if (existing) {
       await client.query('rollback');
       if (existing.sha256?.equals(original.sha256)) {
-        // Editions imported before covers were kept get theirs now.
+        // Editions imported before covers were kept get theirs now, and a
+        // title changed in the catalogue is brought up to date.
         await addCover(client, existing.id, fetched.cover, storageDir);
+        await client.query(
+          'update library.edition set title = $2 where id = $1 and title is distinct from $2',
+          [existing.id, entry.edition.title],
+        );
         const markupUpdated = await refreshMarkup(client, existing.id, fetched.edition.passages);
         return { status: 'unchanged', editionId: existing.id, markupUpdated };
       }

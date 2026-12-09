@@ -209,6 +209,8 @@ text alone. Re-importing changed text needs the re-anchoring step (architecture
 | `grc-rp2018` | Robinson-Pierpont Byzantine Textform 2018 | Public domain |
 | `grc-sblgnt` | SBL Greek New Testament | CC BY 4.0, credited on every page that shows it |
 | `hbo-mt` | Hebrew Old Testament, Masoretic Text (eBible) | Public domain |
+| `spa-rv1909` | Santa Biblia, Reina-Valera 1909 (Spanish) | Public domain (eBible.org). The 1909 text numbers a few verses differently, so 18 English verse numbers have no Spanish verse |
+| `jpn-freedom` | フリーダム・バイブル, Japanese Freedom Bible | Public domain (eBible.org). Postgres has no Japanese word splitter, so search by words is weak; search by meaning works |
 | `anf-01` … `anf-09`, `npnf1-01` … `npnf1-14`, `npnf2-01` … `npnf2-14` | Ante-Nicene, Nicene and Post-Nicene Fathers (CCEL): the whole Schaff set except the ANF 10 index. ANF 1 has the Apostolic Fathers, ANF 7 the Didache, NPNF² 1 Eusebius's *Church History* | CCEL terms (personal, educational, non-profit); private to the owner |
 | `schaff-creeds1` … `schaff-creeds3` | Schaff, *The Creeds of Christendom* (1877): the history of creeds; the Greek and Latin creeds (Apostles', Nicene, Chalcedonian, Athanasian) with translations; the Protestant confessions (Augsburg, Heidelberg, Belgic, Thirty-Nine Articles, Dort, Westminster), CCEL | Public domain text, CCEL terms for the files; private to the owner |
 | `schaff-hcc1` … `schaff-hcc3` | Schaff, *History of the Christian Church*, vols. 1–3 (to A.D. 600), CCEL | Public domain text, CCEL terms for the files; private to the owner |

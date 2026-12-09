@@ -28,7 +28,7 @@ export interface CatalogueEntry {
     title: string;
     abbreviation: string;
     language: string;
-    ftsConfig: 'english' | 'simple';
+    ftsConfig: 'english' | 'spanish' | 'simple';
     versification?: 'KJV' | 'MT' | 'LXX';
     editionStatement?: string;
     publisher?: string;
@@ -240,8 +240,7 @@ export const CATALOGUE: CatalogueEntry[] = [
       originalLanguage: 'la',
     },
     edition: {
-      title:
-        'NPNF¹ 7: St. Augustin: Homilies on the Gospel of John, First Epistle of John, Soliloquies',
+      title: 'St. Augustin: Homilies on the Gospel of John, First Epistle of John, Soliloquies',
       abbreviation: 'NPNF1 7',
       language: 'en',
       ftsConfig: 'english',
@@ -262,8 +261,7 @@ export const CATALOGUE: CatalogueEntry[] = [
       originalLanguage: 'grc',
     },
     edition: {
-      title:
-        'NPNF¹ 14: St. Chrysostom: Homilies on the Gospel of St. John and the Epistle to the Hebrews',
+      title: 'St. Chrysostom: Homilies on the Gospel of St. John and the Epistle to the Hebrews',
       abbreviation: 'NPNF1 14',
       language: 'en',
       ftsConfig: 'english',
@@ -284,7 +282,7 @@ export const CATALOGUE: CatalogueEntry[] = [
       originalLanguage: 'grc',
     },
     edition: {
-      title: 'NPNF² 7: Cyril of Jerusalem, Gregory Nazianzen',
+      title: 'Cyril of Jerusalem, Gregory Nazianzen: Catechetical Lectures, Orations and Letters',
       abbreviation: 'NPNF2 7',
       language: 'en',
       ftsConfig: 'english',
@@ -998,7 +996,7 @@ const fathers = (
     terms: { url: 'https://www.ccel.org/about/copyright.html' },
     work: { title, kind: 'patristic', originalLanguage },
     edition: {
-      title: `${names[1]} ${vol}: ${title}`,
+      title,
       abbreviation: `${names[2]} ${vol}`,
       language: 'en',
       ftsConfig: 'english',
@@ -1421,5 +1419,51 @@ const WAVE_SEVEN: CatalogueEntry[] = [
 ];
 
 CATALOGUE.push(...WAVE_SEVEN);
+
+/** Wave eight: public-domain Bibles in Spanish and Japanese, from eBible.org. */
+const WAVE_EIGHT: CatalogueEntry[] = [
+  {
+    key: 'spa-rv1909',
+    format: 'usfm-zip',
+    sourceUrl: ebible('spaRV1909'),
+    terms: { inZip: 'copr.htm' },
+    work: scripture('The Holy Bible', 'hbo'),
+    edition: {
+      title: 'Santa Biblia — Reina-Valera 1909',
+      abbreviation: 'RV1909',
+      language: 'es',
+      ftsConfig: 'spanish',
+      versification: 'KJV',
+      publicationYear: 1909,
+      publisher: 'eBible.org',
+    },
+    rights: {
+      status: 'public_domain',
+      basis: 'Published 1909; eBible.org marks it Public Domain',
+    },
+  },
+  {
+    key: 'jpn-freedom',
+    format: 'usfm-zip',
+    sourceUrl: ebible('jpnm'),
+    terms: { inZip: 'copr.htm' },
+    work: scripture('The Holy Bible', 'hbo'),
+    edition: {
+      title: 'フリーダム・バイブル (Japanese Freedom Bible)',
+      abbreviation: 'JFB',
+      language: 'ja',
+      // Postgres has no Japanese word splitter; search by meaning covers it.
+      ftsConfig: 'simple',
+      versification: 'KJV',
+      publisher: 'eBible.org',
+    },
+    rights: {
+      status: 'public_domain',
+      basis: 'Dedicated to the public domain; eBible.org marks it Public Domain',
+    },
+  },
+];
+
+CATALOGUE.push(...WAVE_EIGHT);
 
 export const catalogueEntry = (key: string) => CATALOGUE.find((e) => e.key === key);
