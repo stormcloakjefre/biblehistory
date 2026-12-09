@@ -1,4 +1,10 @@
 export { CATALOGUE, type CatalogueEntry, catalogueEntry } from './catalogue.ts';
+export {
+  CROSS_REFERENCES,
+  type CrossReference,
+  loadCrossReferences,
+  parseCrossReferences,
+} from './crossrefs.ts';
 export { type Fetched, fetchEntry } from './fetch.ts';
 export { EXTERNAL_RESOURCES, type ExternalResource, loadExternalResources } from './links.ts';
 export { type LoadResult, loadEdition, PIPELINE_VERSION } from './load.ts';

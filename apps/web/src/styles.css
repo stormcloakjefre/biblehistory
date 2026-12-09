@@ -2481,6 +2481,35 @@ button.danger {
 .guide-yours .swatch.small {
   margin: 0 0 0 0.35rem;
 }
+.guide-related li {
+  margin-bottom: 0.6rem;
+}
+.guide-related-ref {
+  font-family: var(--sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.guide-related-text {
+  display: block;
+  margin: 0.1rem 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--serif);
+  font-size: 0.98rem;
+  line-height: 1.45;
+  text-align: left;
+}
+button.guide-related-text {
+  cursor: pointer;
+}
+button.guide-related-text:hover {
+  color: var(--accent);
+}
+.guide-credit {
+  margin-top: 0.4rem;
+}
 
 /* ------------------------------------------------ series in the writing list */
 .doc-list-filters {

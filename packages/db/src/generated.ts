@@ -203,6 +203,30 @@ export interface LibraryCollectionEdition {
   edition_id: string;
 }
 
+export interface LibraryCrossReference {
+  dataset: string;
+  from_ord: number;
+  to_range: string;
+  votes: Generated<number>;
+}
+
+export interface LibraryDataset {
+  attribution_text: string;
+  byte_size: Int8;
+  imported_at: Generated<Timestamp>;
+  key: string;
+  license_name: string;
+  license_url: string | null;
+  rights_basis: string;
+  sha256: Buffer;
+  share_alike: Generated<boolean>;
+  source_url: string;
+  storage_key: string;
+  terms_sha256: Buffer;
+  terms_storage_key: string;
+  title: string;
+}
+
 export interface LibraryEdition {
   abbreviation: string | null;
   acquired_at: Timestamp | null;
@@ -627,6 +651,8 @@ export interface DB {
   "library.bible_book": LibraryBibleBook;
   "library.collection": LibraryCollection;
   "library.collection_edition": LibraryCollectionEdition;
+  "library.cross_reference": LibraryCrossReference;
+  "library.dataset": LibraryDataset;
   "library.edition": LibraryEdition;
   "library.edition_contributor": LibraryEditionContributor;
   "library.edition_package": LibraryEditionPackage;
