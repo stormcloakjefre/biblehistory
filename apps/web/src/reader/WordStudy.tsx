@@ -5,10 +5,11 @@
  * uses it there.
  */
 import { type ReactNode, useEffect, useState } from 'react';
-import { ApiError, fetchWord, NetworkError, type WordStudy as Study } from '../api.ts';
+import { ApiError, NetworkError, type WordStudy as Study } from '../api.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { openInReader } from './navigate.ts';
 import { openWord } from './panels.ts';
+import type { LibrarySource } from './source.ts';
 
 /** How many verses show before "More". */
 const SHOWN = 40;
@@ -48,10 +49,12 @@ function Marked({ text, spans }: { text: string; spans: [number, number][] }) {
 }
 
 export function WordStudy({
+  source,
   strong,
   editionId,
   onClose,
 }: {
+  source: LibrarySource;
   strong: string | null;
   /** The Bible being read: its uses are listed, if it marks this word. */
   editionId: string | undefined;
@@ -67,7 +70,7 @@ export function WordStudy({
     if (!strong) return;
     let alive = true;
     setAll(false);
-    fetchWord(strong, from).then(
+    source.word(strong, from).then(
       (study) => alive && setState({ key, study }),
       (e) =>
         alive &&
@@ -75,7 +78,7 @@ export function WordStudy({
           key,
           error:
             e instanceof NetworkError
-              ? 'Word study needs a connection to the library.'
+              ? 'Word study needs a connection to the library, or the study helps downloaded (Downloads).'
               : e instanceof ApiError && e.status === 404
                 ? `Nothing in the library has ${strong} yet.`
                 : 'The word study could not be loaded.',
@@ -84,7 +87,7 @@ export function WordStudy({
     return () => {
       alive = false;
     };
-  }, [strong, from, key]);
+  }, [source, strong, from, key]);
 
   // A new word starts from the Bible being read again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new word only
@@ -108,6 +111,9 @@ export function WordStudy({
         <>
           {error && <p className="muted">{error}</p>}
           {!study && !error && <p className="muted small">Loading…</p>}
+          {study?.offline && (
+            <p className="muted small">Offline: uses in the Bibles downloaded to this device.</p>
+          )}
           {study && (
             <>
               <header className="word-head">

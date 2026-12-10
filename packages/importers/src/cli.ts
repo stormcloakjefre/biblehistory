@@ -1,12 +1,13 @@
 /**
- * pnpm --filter @rlw/importers import <key …|all|new|links|crossrefs|lexicon> [--from <folder>]
+ * pnpm --filter @rlw/importers import <key …|all|new|links|crossrefs|lexicon|versification> [--from <folder>]
  *
  * `new` imports only the catalogue's texts not yet in the library, without
  * downloading the others again to check them (`all` re-checks every one).
  * `links` refreshes the list of sources elsewhere (metadata and links only);
  * `crossrefs` loads the OpenBible.info cross-references; `lexicon` loads
- * Strong's Hebrew and Greek dictionaries; `all` imports every text and all
- * of those.
+ * Strong's Hebrew and Greek dictionaries; `versification` loads the mapping
+ * between Hebrew, Greek and English verse numbering; `all` imports every text
+ * and all of those.
  *
  * Connects with DATABASE_ADMIN_URL (the schema owner) and stores original
  * files under STORAGE_DIR. --from reads already-downloaded files instead of
@@ -21,6 +22,7 @@ import { fetchEntry } from './fetch.ts';
 import { loadLexicons } from './lexicon.ts';
 import { loadExternalResources } from './links.ts';
 import { loadEdition, syncArrangement } from './load.ts';
+import { loadVersification } from './versification.ts';
 
 const args = process.argv.slice(2);
 const fromAt = args.indexOf('--from');
@@ -29,7 +31,7 @@ const keys = args.filter((a, i) => !a.startsWith('--') && (fromAt < 0 || i !== f
 
 if (keys.length === 0) {
   console.log(
-    'Usage: import <key …|all|new|links|crossrefs|lexicon> [--from <folder>]\n\nSources:',
+    'Usage: import <key …|all|new|links|crossrefs|lexicon|versification> [--from <folder>]\n\nSources:',
   );
   for (const e of CATALOGUE)
     console.log(
@@ -45,7 +47,7 @@ if (!url || !storageDir) {
   console.error('DATABASE_ADMIN_URL and STORAGE_DIR must be set');
   process.exit(1);
 }
-const SPECIAL = ['all', 'new', 'links', 'crossrefs', 'lexicon'];
+const SPECIAL = ['all', 'new', 'links', 'crossrefs', 'lexicon', 'versification'];
 const unknown = keys.filter((k) => !SPECIAL.includes(k) && !catalogueEntry(k));
 if (unknown.length > 0) {
   console.error(`unknown source: ${unknown.join(', ')}`);
@@ -54,6 +56,7 @@ if (unknown.length > 0) {
 const withLinks = keys.includes('all') || keys.includes('links');
 const withCrossRefs = keys.includes('all') || keys.includes('crossrefs');
 const withLexicon = keys.includes('all') || keys.includes('lexicon');
+const withVersification = keys.includes('all') || keys.includes('versification');
 let entries = keys.some((k) => k === 'all' || k === 'new')
   ? CATALOGUE
   : keys
@@ -97,6 +100,19 @@ try {
     } catch (err) {
       failed = true;
       console.error(`lexicon: ${(err as Error).message}`);
+    }
+  }
+  if (withVersification) {
+    try {
+      const r = await loadVersification(client, storageDir, from);
+      console.log(
+        r.status === 'unchanged'
+          ? 'versification: already imported, unchanged'
+          : `versification: ${r.rules} rules, ${r.passages} passages renumbered`,
+      );
+    } catch (err) {
+      failed = true;
+      console.error(`versification: ${(err as Error).message}`);
     }
   }
   for (const entry of entries) {

@@ -221,9 +221,17 @@ persistent storage so downloads are not evicted.
    corrected text, or asks you to confirm (S15). Work is never lost and
    never silently attached to different words.
 
-**What needs a connection:** semantic search, the AI assistant, importing new
-sources, and OCR. Full-text search works offline over downloaded sources and
-your own notes (SQLite FTS5).
+**Study helps offline.** The cross-references and the Hebrew and Greek
+lexicons download together as one *study pack* (`GET /api/library/study-pack`,
+versioned by the datasets' hashes). With it, the Passage Guide (the passage in
+each downloaded Bible, and related passages) and word study (the lexicon
+entry, and uses found in downloaded Bibles' Strong's markup) work offline;
+the server's answer is used whenever it can be reached.
+
+**What needs a connection:** semantic search, the AI assistant, what other
+books in the library say about a passage (the guide's citations), importing
+new sources, and OCR. Full-text search works offline over downloaded sources
+and your own notes (SQLite FTS5).
 
 **Platform caveat:** on iPhone and iPad, Safari may clear the storage of
 *websites* that haven't been opened for several weeks, but not of apps added
@@ -1385,17 +1393,17 @@ embedding model, so it costs nothing and sends nothing anywhere.
 |---|---|---|
 | DOM ⇄ offset mapping bugs (UTF-16 vs code points, combining marks, markup spans) | Highlights land on wrong words | Single shared library, property-based tests, DB trigger rejects mismatched `exact` |
 | Source licensing (site-claimed formatting copyright, trademarks, attribution duties, user uploads) | Legal exposure; unusable data | Database-enforced rights rules (S16), terms snapshots, CCEL texts private until permission, automatic attribution, private-only uploads, lawyer review before inviting users |
-| Versification differences (Psalms LXX/MT, Malachi 4, Joel, deuterocanon) | Cross-edition queries miss or mis-match verses | `edition.versification` + a mapping table before adding non-KJV-versified editions |
+| Versification differences (Psalms LXX/MT, Malachi 4, Joel, deuterocanon) | Cross-edition queries miss or mis-match verses | `edition.versification` + `library.versification_rule` (SIL's Paratext mappings, MIT): every passage keeps its own numbering (`canon_range`) and the English one (`kjv_range`), and cross-edition queries compare `kjv_range` |
 | OCR quality on polytonic Greek and 19th-century typefaces | Poor search, wrong quotations | Confidence surfacing, verification view, Kraken option, `needs_verification` default |
 | Re-ingestion orphaning annotations | Lost work | Key/hash/fuzzy passage matching, anchor drift view, `needs_review` instead of silent moves |
 | AI hallucinated quotations or sources | Undermines trust, the product's core promise | Retrieval-only handles, server-side verbatim checks, evidence storage, no auto-insertion |
 | Editor complexity (footnotes, citations, large manuscripts) | Slow Phase 2 | ProseMirror/Tiptap with a small custom schema. Documents are chapters, not whole books. |
 | Postgres full-text ranking quality | Mediocre search relevance | Facets + trigram now. BM25 (`pg_search`) or external index later behind the same API. |
 | Scope creep before the MVP | Never ships | Phases gated by the MVP criteria table |
-| Sync bugs (lost or duplicated offline edits) | Lost work, the worst failure for a writing tool | Client UUIDs + idempotent pushes, Yjs for text, revision snapshot before large merges, sync test suite with simulated offline devices |
+| Sync bugs (lost or duplicated offline edits) | Lost work, the worst failure for a writing tool | Client UUIDs + idempotent pushes, Yjs for text, revision snapshot before large merges, sync test suite with simulated offline devices, sync failures reported from devices (`core.client_error`) |
 | Browser storage eviction (especially iOS Safari) | Downloaded sources or unsynced writing lost | Persistent-storage request, Home Screen install prompt, unsynced-changes warning, Tauri/Capacitor wrapper as an escape hatch |
 | Free AI tier changes or disappears | Assistant stops working or quality drops | Provider adapters + automatic fallback to a cheap paid model under a monthly cap |
-| Single VPS failure | Sync and AI unavailable | Offline-first app keeps working; off-site backups + tested restore onto a fresh VPS in under an hour |
+| Single VPS failure | Sync and AI unavailable | Offline-first app keeps working; off-site backups, an automatic monthly restore check (`scripts/restore-check.sh`) that alerts on failure, and a restore onto a fresh VPS in under an hour |
 
 ## 9. Decisions
 

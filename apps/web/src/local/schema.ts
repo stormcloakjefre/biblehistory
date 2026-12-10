@@ -247,5 +247,26 @@ export const LOCAL_SCHEMA: string[] = [
      primary key (document_id, citation_id)
    );
    create index doc_citation_citation on doc_citation (citation_id);`,
+  // 9: study helps offline (cross-references, lexicons), and each downloaded
+  // verse's English (KJV) numbering, for editions that number differently.
+  `alter table offline_passage add column kjv_lo integer;
+   alter table offline_passage add column kjv_hi integer;
+   create table study_pack (
+     version        text not null,
+     datasets       text not null,      -- [{key, title, attribution_text}] as JSON
+     bytes          integer not null,
+     downloaded_at  text not null
+   );
+   create table study_xref (
+     from_ord  integer not null,
+     to_lo     integer not null,       -- first verse
+     to_hi     integer not null,       -- last verse (inclusive)
+     votes     integer not null
+   );
+   create index study_xref_from on study_xref (from_ord);
+   create table study_lexicon (
+     strong  text primary key,
+     data    text not null             -- the entry as JSON
+   );`,
 ];
 export const LOCAL_SCHEMA_VERSION = LOCAL_SCHEMA.length;

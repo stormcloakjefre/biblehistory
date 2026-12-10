@@ -75,6 +75,7 @@ export function Passages({
                 }
                 data-key={v.passage_key}
                 data-canon={v.canon_ref ?? undefined}
+                data-align={v.kjv_ref ?? v.canon_ref ?? undefined}
                 data-passage-id={v.id}
               >
                 {bookmarks.has(v.id) && (

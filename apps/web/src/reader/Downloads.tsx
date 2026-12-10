@@ -1,6 +1,12 @@
 import { CircleCheck, Download as DownloadIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { type Edition, fetchPackage, NetworkError } from '../api.ts';
+import {
+  type Edition,
+  fetchPackage,
+  fetchStudyPack,
+  fetchStudyPackVersion,
+  NetworkError,
+} from '../api.ts';
 import type { Download, EditionPackage } from '../local/offline.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { useSession, useStoreQuery } from '../session.ts';
@@ -197,6 +203,8 @@ export function Downloads({
         {persisted === true && ' Kept safe from automatic clearing.'}
       </p>
 
+      <StudyHelps offline={offline} />
+
       {groups.map(([label, list]) => {
         const missing = list.filter((e) => !byId.has(e.id) || byId.get(e.id)?.latest_version);
         return (
@@ -248,5 +256,98 @@ export function Downloads({
         </section>
       )}
     </div>
+  );
+}
+
+/**
+ * The study helps: cross-references and the Hebrew and Greek lexicons, in
+ * one download, so the Passage Guide and word study work offline too.
+ */
+function StudyHelps({ offline }: { offline: boolean }) {
+  const { store } = useSession();
+  const pack = useStoreQuery(() => store.offline.studyPack(), []);
+  const [latest, setLatest] = useState<string | null>();
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (offline) return;
+    fetchStudyPackVersion().then(setLatest, () => setLatest(undefined));
+  }, [offline]);
+
+  const get = async () => {
+    setError(null);
+    setProgress(0);
+    try {
+      const { pkg, bytes } = await fetchStudyPack();
+      if (!pkg.version) {
+        setError('The library has no study helps to download yet.');
+        return;
+      }
+      setProgress(0.3);
+      await store.offline.storeStudyPack(pkg, bytes, (done) => setProgress(0.3 + 0.7 * done));
+      store.emit();
+    } catch (err) {
+      setError(
+        err instanceof NetworkError ? 'No connection: downloads need one.' : 'The download failed.',
+      );
+    } finally {
+      setProgress(null);
+    }
+  };
+  const remove = async () => {
+    await store.offline.removeStudyPack();
+    store.emit();
+  };
+
+  if (pack === undefined || (latest === null && !pack)) return null;
+  const stale = Boolean(pack && latest && pack.version !== latest);
+  return (
+    <section className="dl-current">
+      <h4>Study helps</h4>
+      <div className="dl-row">
+        <span>
+          Cross-references and Hebrew and Greek lexicons, for the Passage Guide and word study
+          offline
+        </span>
+        <span className="dl-actions">
+          {progress !== null ? (
+            <span className="muted">Downloading… {Math.round(progress * 100)}%</span>
+          ) : !pack ? (
+            <button
+              type="button"
+              className="quiet icon-button"
+              aria-label="Download the study helps"
+              title="Download for offline study"
+              disabled={offline}
+              onClick={() => void get()}
+            >
+              <DownloadIcon size={18} aria-hidden="true" />
+            </button>
+          ) : (
+            <>
+              <span className="muted dl-done">
+                <CircleCheck size={15} aria-hidden="true" />
+                {mb(pack.bytes)}
+              </span>
+              {stale && (
+                <button type="button" disabled={offline} onClick={() => void get()}>
+                  Update
+                </button>
+              )}
+              <button type="button" className="quiet" onClick={() => void remove()}>
+                Remove
+              </button>
+            </>
+          )}
+        </span>
+      </div>
+      {error && <p className="reader-notice">{error}</p>}
+      {pack && (
+        <p className="guide-credit muted small">
+          {[...new Set(pack.datasets.map((d) => d.attribution_text))].join(' ')}
+        </p>
+      )}
+    </section>
   );
 }

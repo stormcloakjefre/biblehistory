@@ -8,7 +8,6 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ApiError,
-  fetchGuide,
   type GuideCrossReference,
   type GuideEdition,
   type GuideMention,
@@ -20,12 +19,14 @@ import { useSession, useStoreQuery } from '../session.ts';
 import { openDocument } from '../writing/docLinks.ts';
 import { openInReader } from './navigate.ts';
 import { openGuide, pinGuideRef } from './panels.ts';
+import type { LibrarySource } from './source.ts';
 
 type Guide = {
   label: string;
   editions: GuideEdition[];
   discussed: GuideMention[];
   cross_references: GuideCrossReference[];
+  offline?: boolean;
 };
 
 /** 'John.3.16' → 'John.3.17' (or .15); a chapter or a range stays as it is. */
@@ -46,12 +47,14 @@ function excerpt(text: string, at: number): string {
 }
 
 export function Guide({
+  source,
   guideRef,
   atRef,
   editionId,
   onOpenMark,
   onClose,
 }: {
+  source: LibrarySource;
   /** The passage chosen for the guide, if any. */
   guideRef: string | null;
   /** Otherwise, the verse the reader is at. */
@@ -66,7 +69,7 @@ export function Guide({
   useEffect(() => {
     if (!ref) return;
     let alive = true;
-    fetchGuide(ref, editionId).then(
+    source.guide(ref, editionId).then(
       (guide) => alive && setState({ ref, guide }),
       (e) =>
         alive &&
@@ -74,7 +77,7 @@ export function Guide({
           ref,
           error:
             e instanceof NetworkError
-              ? 'The Passage Guide needs a connection to the library.'
+              ? 'The Passage Guide needs a connection to the library, or this Bible and the study helps downloaded (Downloads).'
               : e instanceof ApiError && e.status === 400
                 ? 'This is not a Bible reference.'
                 : 'The guide could not be loaded.',
@@ -83,7 +86,7 @@ export function Guide({
     return () => {
       alive = false;
     };
-  }, [ref, editionId]);
+  }, [source, ref, editionId]);
 
   /** Open a passage the guide lists, keeping the guide (when beside the text) on this passage. */
   const open = (target: Parameters<typeof openInReader>[0]) => {
@@ -145,7 +148,12 @@ export function Guide({
               <YourNotes guide={guide} onOpenMark={onOpenMark} />
               <section aria-labelledby="guide-discussed">
                 <h4 id="guide-discussed">Discussed in the library</h4>
-                {guide.discussed.length === 0 ? (
+                {guide.offline ? (
+                  <p className="muted small">
+                    Offline: what the library's other books say about this passage shows once you
+                    are connected again.
+                  </p>
+                ) : guide.discussed.length === 0 ? (
                   <p className="muted small">
                     Nothing in the library cites this passage yet. Commentaries and homilies that
                     mark their Bible references are listed here as you add them.

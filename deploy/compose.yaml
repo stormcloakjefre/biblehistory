@@ -53,6 +53,20 @@ services:
       - models:/data/models
     depends_on:
       migrate: { condition: service_completed_successfully }
+    # Docker restarts nothing on its own for an unhealthy container, but `docker
+    # compose ps` shows it, and Caddy waits for a healthy API at start.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://localhost:3000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
 
   # Reads scanned uploads with text recognition (milestone 3.2).
   worker:
@@ -90,7 +104,8 @@ services:
     volumes:
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [api]
+    depends_on:
+      api: { condition: service_healthy }
 
 volumes:
   pgdata:

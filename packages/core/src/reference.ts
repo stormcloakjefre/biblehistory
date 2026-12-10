@@ -3,7 +3,8 @@
  * "Ps 23:1-4", "Song 2". Book names resolve by full name, OSIS or USFM code,
  * a common abbreviation, or an unambiguous prefix ("Deut", "Rev").
  */
-import { BIBLE_BOOKS, type BibleBook } from './books.ts';
+import { fromBibleOrd } from './bible.ts';
+import { BIBLE_BOOKS, type BibleBook, bookByNum } from './books.ts';
 
 export interface ParsedRef {
   book: BibleBook;
@@ -208,4 +209,33 @@ export function mapChapter(
     }
   }
   return same;
+}
+
+/**
+ * A run of canonical ordinals as a label ('Proverbs 8:22–30', 'Genesis 2:4–3:1')
+ * and a reference the Passage Guide can open ('Prov.8.22-30', or its first
+ * verse when the run crosses a chapter).
+ */
+export function rangeRef(start: number, end: number): { ref: string; label: string } {
+  const a = fromBibleOrd(start);
+  const b = fromBibleOrd(end);
+  const book = bookByNum(a.book);
+  const other = bookByNum(b.book);
+  if (!book || !other) return { ref: '', label: '' };
+  const first = `${book.osis}.${a.chapter}.${a.verse}`;
+  if (a.book === b.book && a.chapter === b.chapter)
+    return {
+      ref: a.verse === b.verse ? first : `${first}-${b.verse}`,
+      label: formatReference({
+        book,
+        chapter: a.chapter,
+        verse: a.verse,
+        verseEnd: b.verse > a.verse ? b.verse : null,
+      }),
+    };
+  const tail = a.book === b.book ? '' : `${other.name} `;
+  return {
+    ref: first,
+    label: `${book.name} ${a.chapter}:${a.verse}–${tail}${b.chapter}:${b.verse}`,
+  };
 }

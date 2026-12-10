@@ -1,5 +1,6 @@
 import { fromBase64, toBase64 } from '@rlw/core';
 import * as Y from 'yjs';
+import { reportError } from '../errors.ts';
 import type { DocumentMeta, Store } from '../local/store.ts';
 import { isStudyTable } from '../local/study.ts';
 
@@ -123,7 +124,10 @@ export class SyncEngine {
     } catch (err) {
       if (err instanceof Offline) this.set({ state: 'offline' });
       else if (err instanceof SignedOut) this.set({ state: 'signed-out' });
-      else this.set({ state: 'error', error: err instanceof Error ? err.message : String(err) });
+      else {
+        reportError('sync', err);
+        this.set({ state: 'error', error: err instanceof Error ? err.message : String(err) });
+      }
     } finally {
       await this.refreshPending();
     }
@@ -178,8 +182,11 @@ export class SyncEngine {
           else if (isStudyTable(entry.tbl))
             await this.store.study.acceptServerRow(entry.tbl, r.row, entry.seq);
         }
-        if (r?.status === 'rejected')
+        if (r?.status === 'rejected') {
           console.warn('sync: change refused by the server', entry, r.error);
+          // The table and the server's reason only: never the change itself.
+          reportError('sync', `change to ${entry.tbl} refused: ${String(r.error)}`);
+        }
       }
       await this.store.removeOutbox(batch.map((e) => e.seq));
       this.store.emit();
