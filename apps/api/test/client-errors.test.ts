@@ -16,7 +16,7 @@ describe.skipIf(!integrationEnabled)('client error reports (integration)', () =>
     await h?.close();
   });
 
-  const report = (payload: unknown, headers: Record<string, string> = {}) =>
+  const report = (payload: Record<string, unknown>, headers: Record<string, string> = {}) =>
     h.app.inject({ method: 'POST', url: '/api/client-errors', headers, payload });
 
   it('keeps a report, with its account, and counts repeats instead of adding rows', async () => {
