@@ -8,14 +8,18 @@ import {
   ApiError,
   type Edition,
   fetchEditions,
+  fetchGuide,
   fetchPassages,
   fetchSections,
+  fetchWord,
   locate,
   NetworkError,
   type Passage,
+  type PassageGuide,
   type SearchHit,
   type Section,
   searchLibrary,
+  type WordStudy,
 } from '../api.ts';
 import type { OfflineLibrary } from '../local/offline.ts';
 
@@ -54,8 +58,8 @@ export class LibrarySource {
       : fetchPassages(editionId, sectionId);
   }
 
-  async locate(editionId: string, ref: string) {
-    if (!(await this.downloads.has(editionId))) return locate(editionId, ref);
+  async locate(editionId: string, ref: string, from?: string) {
+    if (!(await this.downloads.has(editionId))) return locate(editionId, ref, from);
     const r = await this.downloads.locate(editionId, ref);
     if ('error' in r) throw new ApiError(r.error === 'not_a_reference' ? 400 : 404, r.error);
     return r;
@@ -72,6 +76,30 @@ export class LibrarySource {
       if (!(err instanceof NetworkError)) throw err;
       if (editionId && !(await this.downloads.has(editionId))) throw err;
       return { ...(await this.downloads.search(q, editionId)), offline: true };
+    }
+  }
+
+  /** The server's Passage Guide; without a connection, one built from downloads and the study pack. */
+  async guide(ref: string, editionId?: string): Promise<PassageGuide> {
+    try {
+      return await fetchGuide(ref, editionId);
+    } catch (err) {
+      if (!(err instanceof NetworkError)) throw err;
+      const local = await this.downloads.guide(ref, editionId);
+      if (!local || (local.editions.length === 0 && local.cross_references.length === 0)) throw err;
+      return local;
+    }
+  }
+
+  /** The server's word study; without a connection, one from the study pack and downloaded Bibles. */
+  async word(strong: string, editionId?: string | null): Promise<WordStudy> {
+    try {
+      return await fetchWord(strong, editionId);
+    } catch (err) {
+      if (!(err instanceof NetworkError)) throw err;
+      const local = await this.downloads.word(strong, editionId);
+      if (!local) throw err;
+      return local;
     }
   }
 }

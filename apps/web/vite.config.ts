@@ -3,6 +3,8 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  // When this copy of the app was built: sent with error reports (src/errors.ts).
+  define: { __APP_BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16)) },
   plugins: [
     react(),
     // The service worker caches the app itself, so it opens with no connection.

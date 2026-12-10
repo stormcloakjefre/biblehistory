@@ -132,6 +132,27 @@ export async function buildApp({
     }
   });
 
+  // Errors from the app on a device (src/errors.ts in the web app). Kept for
+  // the owner (admin.js errors); the app's role can add a report, never read one.
+  const ClientErrorBody = z.object({
+    kind: z.enum(['error', 'rejection', 'sync']),
+    message: z.string().min(1).max(4000),
+    stack: z.string().max(16000).optional(),
+    url: z.string().max(1000).optional(),
+    app_version: z.string().max(100).optional(),
+  });
+  app.post(
+    '/api/client-errors',
+    { config: { rateLimit: { max: 30, timeWindow: '15 minutes' } } },
+    async (req, reply) => {
+      const b = ClientErrorBody.parse(req.body);
+      await sql`select core.report_client_error(${req.userId}::uuid, ${b.kind}, ${b.message},
+                  ${b.stack ?? null}, ${b.url ?? null}, ${req.headers['user-agent'] ?? null},
+                  ${b.app_version ?? null})`.execute(db);
+      return reply.code(204).send();
+    },
+  );
+
   app.post(
     '/api/auth/login',
     { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } },

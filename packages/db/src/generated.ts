@@ -159,6 +159,19 @@ export interface CoreChangeLog {
   user_id: string;
 }
 
+export interface CoreClientError {
+  app_version: string | null;
+  id: Generated<Int8>;
+  kind: string;
+  message: string;
+  repeats: Generated<number>;
+  reported_at: Generated<Timestamp>;
+  stack: string | null;
+  url: string | null;
+  user_agent: string | null;
+  user_id: string | null;
+}
+
 export interface CoreCredential {
   password_hash: string;
   updated_at: Generated<Timestamp>;
@@ -348,6 +361,7 @@ export interface LibraryPassage {
   geometry: Json | null;
   id: Generated<string>;
   kind: string;
+  kjv_range: string | null;
   markup: Generated<Json>;
   ocr_confidence: number | null;
   page_breaks: Generated<Json>;
@@ -411,6 +425,13 @@ export interface LibrarySourceFile {
   role: string;
   sha256: Buffer;
   storage_key: string;
+}
+
+export interface LibraryVersificationRule {
+  dataset: string;
+  kjv_start: number;
+  native: string;
+  scheme: string;
 }
 
 export interface LibraryWordOccurrence {
@@ -665,6 +686,7 @@ export interface DB {
   "ai.usage": AiUsage;
   "core.app_user": CoreAppUser;
   "core.change_log": CoreChangeLog;
+  "core.client_error": CoreClientError;
   "core.credential": CoreCredential;
   "core.invitation": CoreInvitation;
   "core.session": CoreSession;
@@ -686,6 +708,7 @@ export interface DB {
   "library.scripture_mention": LibraryScriptureMention;
   "library.section": LibrarySection;
   "library.source_file": LibrarySourceFile;
+  "library.versification_rule": LibraryVersificationRule;
   "library.word_occurrence": LibraryWordOccurrence;
   "library.work": LibraryWork;
   "library.work_author": LibraryWorkAuthor;

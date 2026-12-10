@@ -6,7 +6,7 @@
  *   GET /api/library/editions/:id/sections   (with each section's length in characters)
  *   GET /api/library/editions/:id/cover                  the source's cover picture, if kept
  *   GET /api/library/editions/:id/sections/:sectionId/passages
- *   GET /api/library/editions/:id/locate?ref=Jn 3:5      a reference → section and passage
+ *   GET /api/library/editions/:id/locate?ref=Jn 3:5&from=…  a reference (numbered as in edition `from`) → section and passage
  *   GET /api/library/search?q=…&edition=…                full-text search (one edition or all)
  *   GET /api/library/guide?ref=Jn 3:16                    Passage Guide: the passage in each Bible, and what discusses it
  *   GET /api/library/word?strong=G3056&edition=…          word study: a Strong's number's lexicon entry and where it is used
@@ -14,6 +14,7 @@
  *   GET /api/library/editions/:id/package                 the whole edition, for reading offline
  *   GET /api/library/package-versions?ids=a,b             current package version of downloaded editions
  *   GET /api/library/manifest?ids=a,b                     content hashes of editions, for an export's manifest
+ *   GET /api/library/study-pack                          cross-references and lexicons, for study offline
  */
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -24,6 +25,7 @@ import {
   fromBibleOrd,
   mapChapter,
   parseReference,
+  rangeRef,
 } from '@rlw/core';
 import { type Db, sql, type Tx, withUser } from '@rlw/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -111,11 +113,20 @@ export function registerLibrary(
           await sql<Record<string, unknown>>`
             select p.id, p.passage_key, p.kind, p.text, p.markup, p.text_version,
                    p.page_start, p.page_end, p.page_breaks, p.canon_ref, p.geometry,
-                   p.text_status, p.ocr_confidence
+                   p.text_status, p.ocr_confidence,
+                   case when p.kjv_range is distinct from p.canon_range
+                        then lower(p.kjv_range) end as kjv_ord
               from library.passage p
              where p.edition_id = ${params.id} and p.section_id = ${params.sectionId}
              order by p.seq`.execute(tx)
-        ).rows;
+        ).rows.map(({ kjv_ord, ...p }) => {
+          // A verse this Bible numbers differently from English Bibles: its
+          // English reference, so a parallel column can line up with it.
+          if (typeof kjv_ord !== 'number') return p;
+          const v = fromBibleOrd(kjv_ord);
+          const book = bookByNum(v.book);
+          return book ? { ...p, kjv_ref: `${book.osis}.${v.chapter}.${v.verse}` } : p;
+        });
         const pageIdx = new Set<number>();
         for (const p of passages) {
           for (const i of [p.page_start, p.page_end]) if (typeof i === 'number') pageIdx.add(i);
@@ -148,7 +159,9 @@ export function registerLibrary(
 
   app.get('/api/library/editions/:id/locate', { preHandler: requireUser }, async (req, reply) => {
     const id = z.uuid().parse((req.params as { id: string }).id);
-    const q = z.object({ ref: z.string().min(1).max(100) }).parse(req.query);
+    const q = z
+      .object({ ref: z.string().min(1).max(100), from: z.uuid().optional() })
+      .parse(req.query);
     const parsed = parseReference(q.ref);
     if (!parsed) return reply.code(400).send({ error: 'not_a_reference' });
     return withUser(db, uid(req), async (tx) => {
@@ -157,6 +170,42 @@ export function registerLibrary(
           select versification from library.edition where id = ${id}`.execute(tx)
       ).rows[0];
       if (!ed) return reply.code(404).send({ error: 'not_found' });
+      const label = formatReference(parsed);
+      // Through English (KJV) numbering, once the versification mapping is
+      // loaded: the reference is in the numbering of `from` (the Bible it
+      // came from) or else English, and lands on the verse this edition
+      // numbers as the same one.
+      const wanted = bibleOrd({
+        book: parsed.book.num,
+        chapter: parsed.chapter,
+        verse: parsed.verse ?? 1,
+      });
+      const hit = (
+        await sql<{ section_id: string; passage_key: string; canon_ref: string | null }>`
+          with k as (
+            select coalesce((select library.kjv_ord(f.versification, ${wanted}::int)
+                               from library.edition f where f.id = ${q.from ?? null}::uuid),
+                            ${wanted}::int) as ord)
+          select p.section_id, p.passage_key, p.canon_ref
+            from library.passage p, k
+           where p.edition_id = ${id} and p.kind = 'verse' and p.kjv_range @> k.ord
+             and exists (select 1 from library.versification_rule)
+           order by p.seq limit 1`.execute(tx)
+      ).rows[0];
+      if (hit) {
+        const [, c, v] = (hit.canon_ref ?? '').split('.');
+        const moved =
+          c !== undefined &&
+          (Number(c) !== parsed.chapter || (parsed.verse !== null && Number(v) !== parsed.verse));
+        return {
+          section_id: hit.section_id,
+          passage_key: parsed.verse === null ? null : hit.passage_key,
+          label,
+          mapped_to: moved
+            ? `${parsed.book.name} ${c}${parsed.verse !== null && v ? `:${v}` : ''}`
+            : null,
+        };
+      }
       const mapped = mapChapter(parsed.book, parsed.chapter, parsed.verse, ed.versification);
       const chapterRef = `${parsed.book.osis}.${mapped.chapter}`;
       const section = (
@@ -164,7 +213,6 @@ export function registerLibrary(
           select id from library.section
            where edition_id = ${id} and canon_ref = ${chapterRef} and kind = 'chapter'`.execute(tx)
       ).rows[0];
-      const label = formatReference(parsed);
       if (!section) return reply.code(404).send({ error: 'not_in_edition', label });
       let passageKey: string | null = null;
       if (mapped.verse !== null) {
@@ -209,10 +257,26 @@ export function registerLibrary(
     if (!parsed) return reply.code(400).send({ error: 'not_a_reference' });
     const at = (verse: number) =>
       bibleOrd({ book: parsed.book.num, chapter: parsed.chapter, verse });
-    const start = at(parsed.verse ?? 0);
-    const end = at(parsed.verseEnd ?? parsed.verse ?? 999);
-    const range = `[${start},${end}]`;
+    const nativeRange = `[${at(parsed.verse ?? 0)},${at(parsed.verseEnd ?? parsed.verse ?? 999)}]`;
     return withUser(db, uid(req), async (tx) => {
+      // The reference is in the numbering of the Bible being read (`edition`):
+      // everything below compares English (KJV) numbering, so take the same
+      // verses' English range from that Bible's passages when it numbers
+      // differently (Septuagint Psalm 22 is Psalm 23).
+      const english = q.edition
+        ? (
+            await sql<{ lo: number | null; hi: number | null }>`
+              select min(lower(p.kjv_range)) as lo, max(upper(p.kjv_range)) - 1 as hi
+                from library.passage p
+                join library.edition e on e.id = p.edition_id
+               where p.edition_id = ${q.edition} and p.kind = 'verse'
+                 and e.versification is not null and e.versification <> 'KJV'
+                 and p.canon_range && ${nativeRange}::int4range`.execute(tx)
+          ).rows[0]
+        : undefined;
+      const start = english?.lo ?? at(parsed.verse ?? 0);
+      const end = english?.hi ?? at(parsed.verseEnd ?? parsed.verse ?? 999);
+      const range = `[${start},${end}]`;
       const verses = (
         await sql<{
           edition_id: string;
@@ -230,7 +294,7 @@ export function registerLibrary(
             join library.edition e on e.id = p.edition_id
             join library.work w on w.id = e.work_id
            where w.kind = 'scripture' and p.kind = 'verse'
-             and p.canon_range && ${range}::int4range
+             and p.kjv_range && ${range}::int4range
            order by e.abbreviation nulls last, e.title, p.seq
            limit 400`.execute(tx)
       ).rows;
@@ -304,7 +368,7 @@ export function registerLibrary(
                      (array_agg(p.id order by p.seq))[1] as passage_id
                 from library.passage p
                where p.edition_id = ${textFrom}::uuid and p.kind = 'verse'
-                 and p.canon_range && x.to_range) t on true
+                 and p.kjv_range && x.to_range) t on true
            order by x.votes desc, x.to_range`.execute(tx)
       ).rows;
       discussed.sort(
@@ -513,7 +577,11 @@ export function registerLibrary(
 
   // A package version changes whenever any passage is added, removed or corrected
   // (corrections bump passage.text_version), so a device knows its copy is out of date.
-  const packageVersion = sql`count(*)::text || '.' || coalesce(sum(p.text_version), 0)::text`;
+  // For a Bible numbered differently from English Bibles it also counts the verses
+  // the versification mapping renumbers, so a download picks up a newly loaded
+  // mapping; KJV-numbered editions' versions are unaffected.
+  const packageVersion = sql`count(*)::text || '.' || coalesce(sum(p.text_version), 0)::text
+      || coalesce('.v' || nullif(count(*) filter (where p.kjv_range is distinct from p.canon_range), 0)::text, '')`;
 
   app.get('/api/library/editions/:id/package', { preHandler: requireUser }, async (req, reply) => {
     const id = z.uuid().parse((req.params as { id: string }).id);
@@ -540,7 +608,8 @@ export function registerLibrary(
           select p.id, p.section_id, p.seq, p.passage_key, p.kind, p.text, p.markup, p.text_version,
                  p.text_status, p.ocr_confidence,
                  p.page_start, p.page_end, p.page_breaks, p.canon_ref,
-                 lower(p.canon_range) as canon_lo, upper(p.canon_range) as canon_hi
+                 lower(p.canon_range) as canon_lo, upper(p.canon_range) as canon_hi,
+                 lower(p.kjv_range) as kjv_lo, upper(p.kjv_range) as kjv_hi
             from library.passage p where p.edition_id = ${id} order by p.seq`.execute(tx)
       ).rows;
       const pages = (
@@ -557,6 +626,58 @@ export function registerLibrary(
       // Large (a Bible is several MB of JSON): compressed by the proxy in front, and cached by the device.
       reply.header('cache-control', 'private, no-store');
       return { version, edition, sections, passages, pages };
+    });
+  });
+
+  /**
+   * Study helps for reading offline: the cross-references and the lexicons,
+   * in one download. `version` changes when any of their datasets is
+   * re-imported; ?version_only=1 returns just that, to check for updates.
+   */
+  const studyPackVersion = (tx: Tx) =>
+    sql<{ v: string | null }>`
+      select md5(string_agg(key || encode(sha256, 'hex'), ',' order by key)) as v
+        from library.dataset
+       where key in (select distinct dataset from library.cross_reference)
+          or key in (select distinct dataset from library.lexicon_entry)`
+      .execute(tx)
+      .then((r) => r.rows[0]?.v ?? null);
+
+  app.get('/api/library/study-pack', { preHandler: requireUser }, async (req, reply) => {
+    const q = z.object({ version_only: z.literal('1').optional() }).parse(req.query);
+    return withUser(db, uid(req), async (tx) => {
+      const version = await studyPackVersion(tx);
+      if (q.version_only || !version) return { version };
+      const datasets = (
+        await sql<{ key: string; title: string; attribution_text: string }>`
+          select key, title, attribution_text from library.dataset
+           where key in (select distinct dataset from library.cross_reference)
+              or key in (select distinct dataset from library.lexicon_entry)
+           order by key`.execute(tx)
+      ).rows;
+      // Flat [from, first, last, votes, …]: about 340,000 pairs stay a few MB.
+      const pairs = (
+        await sql<{ f: number; s: number; e: number; v: number }>`
+          select from_ord as f, lower(to_range) as s, upper(to_range) - 1 as e, max(votes) as v
+            from library.cross_reference where votes > 0
+           group by from_ord, to_range order by from_ord, to_range`.execute(tx)
+      ).rows;
+      const cross_references = new Array<number>(pairs.length * 4);
+      pairs.forEach((x, i) => {
+        cross_references[i * 4] = x.f;
+        cross_references[i * 4 + 1] = x.s;
+        cross_references[i * 4 + 2] = x.e;
+        cross_references[i * 4 + 3] = x.v;
+      });
+      const lexicon = (
+        await sql<Record<string, string | null>>`
+          select l.strong, l.lemma, l.transliteration, l.pronunciation, l.definition,
+                 l.kjv_usage, l.derivation, d.attribution_text as attribution
+            from library.lexicon_entry l join library.dataset d on d.key = l.dataset
+           order by l.strong`.execute(tx)
+      ).rows;
+      reply.header('cache-control', 'private, no-store');
+      return { version, datasets, cross_references, lexicon };
     });
   });
 
@@ -732,33 +853,4 @@ async function fuse(
     if (out.length >= limit) break;
   }
   return out;
-}
-
-/**
- * A run of canonical ordinals as a label ('Proverbs 8:22–30', 'Genesis 2:4–3:1')
- * and a reference the Passage Guide can open ('Prov.8.22-30', or its first
- * verse when the run crosses a chapter).
- */
-export function rangeRef(start: number, end: number): { ref: string; label: string } {
-  const a = fromBibleOrd(start);
-  const b = fromBibleOrd(end);
-  const book = bookByNum(a.book);
-  const other = bookByNum(b.book);
-  if (!book || !other) return { ref: '', label: '' };
-  const first = `${book.osis}.${a.chapter}.${a.verse}`;
-  if (a.book === b.book && a.chapter === b.chapter)
-    return {
-      ref: a.verse === b.verse ? first : `${first}-${b.verse}`,
-      label: formatReference({
-        book,
-        chapter: a.chapter,
-        verse: a.verse,
-        verseEnd: b.verse > a.verse ? b.verse : null,
-      }),
-    };
-  const tail = a.book === b.book ? '' : `${other.name} `;
-  return {
-    ref: first,
-    label: `${book.name} ${a.chapter}:${a.verse}–${tail}${b.chapter}:${b.verse}`,
-  };
 }

@@ -6,6 +6,7 @@
  *   create-owner --email you@example.org --name "Your Name"
  *   set-password --email you@example.org        (also signs out every device)
  *   set-quota --email you@example.org --gb 5    (storage for personal uploads)
+ *   errors [--days 7]                           (errors the app reported from devices)
  *
  * The password is read from RLW_PASSWORD if set, otherwise prompted for.
  */
@@ -17,7 +18,12 @@ import { readHidden } from './prompt.ts';
 const [command, ...rest] = process.argv.slice(2);
 const { values } = parseArgs({
   args: rest,
-  options: { email: { type: 'string' }, name: { type: 'string' }, gb: { type: 'string' } },
+  options: {
+    email: { type: 'string' },
+    name: { type: 'string' },
+    gb: { type: 'string' },
+    days: { type: 'string' },
+  },
 });
 
 function fail(message: string): never {
@@ -38,7 +44,7 @@ async function askPassword(): Promise<string> {
 }
 
 const url = process.env.DATABASE_ADMIN_URL ?? fail('DATABASE_ADMIN_URL is not set.');
-const email = values.email ?? fail('--email is required.');
+const email = command === 'errors' ? '' : (values.email ?? fail('--email is required.'));
 
 const client = new pg.Client({ connectionString: url });
 await client.connect();
@@ -90,9 +96,44 @@ try {
     const signedOut = await client.query('delete from core.session where user_id = $1', [id]);
     await client.query('commit');
     console.log(`Password updated for ${email}; signed out of ${signedOut.rowCount} session(s).`);
+  } else if (command === 'errors') {
+    const days = Number(values.days ?? 7);
+    if (!Number.isFinite(days) || days <= 0) fail('--days must be a positive number.');
+    const { rows } = await client.query<{
+      reported_at: Date;
+      email: string | null;
+      kind: string;
+      message: string;
+      repeats: number;
+      url: string | null;
+      app_version: string | null;
+      stack: string | null;
+    }>(
+      `select e.reported_at, u.email, e.kind, e.message, e.repeats, e.url, e.app_version, e.stack
+         from core.client_error e left join core.app_user u on u.id = e.user_id
+        where e.reported_at > now() - make_interval(days => $1::int)
+        order by e.reported_at desc limit 100`,
+      [days],
+    );
+    if (rows.length === 0) console.log(`No errors reported in the last ${days} day(s).`);
+    for (const r of rows) {
+      console.log(
+        `${r.reported_at.toISOString()}  ${r.kind}${r.repeats > 1 ? ` ×${r.repeats}` : ''}  ${r.email ?? '(signed out)'}  ${r.app_version ?? ''}`,
+      );
+      console.log(`  ${r.message}`);
+      if (r.url) console.log(`  at ${r.url}`);
+      if (r.stack)
+        console.log(
+          r.stack
+            .split('\n')
+            .slice(0, 4)
+            .map((l) => `    ${l}`)
+            .join('\n'),
+        );
+    }
   } else {
     fail(
-      'Usage: admin.ts create-owner --email E --name N | set-password --email E | set-quota --email E --gb N',
+      'Usage: admin.ts create-owner --email E --name N | set-password --email E | set-quota --email E --gb N | errors [--days N]',
     );
   }
 } catch (err) {

@@ -357,7 +357,7 @@ async function taskSources(
       canon: string | null;
       scripture: boolean;
     }>`
-      select p.id, p.edition_id, p.text, p.canon_range::text as canon, w.kind = 'scripture' as scripture
+      select p.id, p.edition_id, p.text, p.kjv_range::text as canon, w.kind = 'scripture' as scripture
         from library.passage p
         join library.edition e on e.id = p.edition_id join library.work w on w.id = e.work_id
        where p.id = ${task.passage_id}`.execute(tx)
@@ -383,7 +383,7 @@ async function taskSources(
           from library.passage q
           join library.edition e on e.id = q.edition_id join library.work w on w.id = e.work_id
          where e.status = 'ready' and w.kind <> 'scripture'
-           and q.canon_range && ${p.canon}::int4range
+           and q.kjv_range && ${p.canon}::int4range
          order by length(q.text) desc limit 40`.execute(tx)
     ).rows)
       take({

@@ -361,6 +361,20 @@ describe.skipIf(!integrationEnabled)('library import and reader (integration)', 
     expect((await get('/api/library/word?strong=G9999', member)).statusCode).toBe(404);
     expect((await get('/api/library/word?strong=grace', member)).statusCode).toBe(400);
   });
+
+  it('packs the cross-references and lexicons for study offline', async () => {
+    const pack = (await get('/api/library/study-pack', member)).json();
+    expect(pack.version).toMatch(/^[0-9a-f]{32}$/);
+    expect(pack.datasets.map((d: { key: string }) => d.key)).toContain('test-greek-lexicon');
+    expect(pack.lexicon).toContainEqual(
+      expect.objectContaining({ strong: 'G3056', lemma: 'λόγος', attribution: 'Test lexicon.' }),
+    );
+    // Flat quadruples: from, first, last, votes (only pairs readers voted for).
+    expect(pack.cross_references.length % 4).toBe(0);
+    expect((await get('/api/library/study-pack?version_only=1', member)).json()).toEqual({
+      version: pack.version,
+    });
+  });
 });
 
 describe.skipIf(!integrationEnabled)('reference jump and search (integration)', () => {
@@ -427,7 +441,25 @@ describe.skipIf(!integrationEnabled)('reference jump and search (integration)', 
     await loadEdition(
       h.admin,
       psalms,
-      usfm('PSA.usfm', '\\id PSA\n\\c 50\n\\p\n\\v 1 Have mercy upon me, O God.', 'c'),
+      usfm(
+        'PSA.usfm',
+        '\\id PSA\n\\c 22\n\\p\n\\v 1 A Psalm of David. The Lord tends me as a shepherd.\n\\v 2 In a place of green grass.\n\\c 50\n\\p\n\\v 1 Have mercy upon me, O God.',
+        'c',
+      ),
+      storage,
+    );
+    await loadEdition(
+      h.admin,
+      {
+        ...bibleEntry,
+        key: 'test-kjv-psalms',
+        edition: { ...bibleEntry.edition, title: 'Test Psalter', abbreviation: 'TP' },
+      },
+      usfm(
+        'PSA.usfm',
+        '\\id PSA\n\\c 23\n\\p\n\\v 1 The Lord is my shepherd.\n\\v 2 He maketh me to lie down in green pastures.',
+        'd',
+      ),
       storage,
     );
   });
@@ -455,6 +487,56 @@ describe.skipIf(!integrationEnabled)('reference jump and search (integration)', 
       .editions.find((e: { abbreviation: string }) => e.abbreviation === 'TL');
     const res = (await get(`/api/library/editions/${lxx.id}/locate?ref=Ps+51:1`)).json();
     expect(res).toMatchObject({ mapped_to: 'Psalms 50', passage_key: null });
+  });
+
+  it('lines up Septuagint and English verse numbers once the mapping is loaded', async () => {
+    const all = (await get('/api/library/editions')).json().editions as {
+      id: string;
+      abbreviation: string;
+    }[];
+    const lxx = all.find((e) => e.abbreviation === 'TL')?.id as string;
+    const eng = all.find((e) => e.abbreviation === 'TP')?.id as string;
+    await h.admin.query(
+      `insert into library.dataset (key, title, source_url, license_name, rights_basis,
+         attribution_text, sha256, storage_key, byte_size, terms_sha256, terms_storage_key)
+       values ('test-vrs', 'Versification', 'https://example.org', 'MIT', 'test', 'Test.',
+               '\\x00', 'x', 0, '\\x00', 'x')`,
+    );
+    // LXX Psalm 22:1–6 is English Psalm 23:1–6.
+    await h.admin.query(
+      `insert into library.versification_rule (dataset, scheme, native, kjv_start)
+       values ('test-vrs', 'LXX', '[19022001,19022006]', 19023001)`,
+    );
+    try {
+      expect((await h.admin.query('select library.renumber_passages() as n')).rows[0].n).toBe('2');
+
+      const there = (await get(`/api/library/editions/${lxx}/locate?ref=Ps+23:2`)).json();
+      expect(there).toMatchObject({ passage_key: 'Ps.22.2', mapped_to: 'Psalms 22:2' });
+      const back = (await get(`/api/library/editions/${eng}/locate?ref=Ps.22&from=${lxx}`)).json();
+      expect(back).toMatchObject({ passage_key: null, mapped_to: 'Psalms 23' });
+
+      const section = (await get(`/api/library/editions/${lxx}/sections`))
+        .json()
+        .sections.find((x: { canon_ref: string }) => x.canon_ref === 'Ps.22');
+      const verses = (
+        await get(`/api/library/editions/${lxx}/sections/${section.id}/passages`)
+      ).json().passages;
+      expect(verses.map((v: { kjv_ref?: string }) => v.kjv_ref)).toEqual(['Ps.23.1', 'Ps.23.2']);
+
+      const guide = (await get(`/api/library/guide?ref=Ps+22:2&edition=${lxx}`)).json();
+      expect(
+        guide.editions.map((e: { abbreviation: string; passages: { text: string }[] }) => [
+          e.abbreviation,
+          e.passages.map((p) => p.text),
+        ]),
+      ).toEqual([
+        ['TL', ['In a place of green grass.']],
+        ['TP', ['He maketh me to lie down in green pastures.']],
+      ]);
+    } finally {
+      await h.admin.query(`delete from library.dataset where key = 'test-vrs'`);
+      await h.admin.query('select library.renumber_passages()');
+    }
   });
 
   it('searches with English stemming, and Greek without accents', async () => {

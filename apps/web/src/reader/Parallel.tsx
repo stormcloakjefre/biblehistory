@@ -33,6 +33,7 @@ export function Parallel({
   source,
   editions,
   editionId,
+  fromEditionId,
   chapterRef,
   title,
   follow,
@@ -43,6 +44,8 @@ export function Parallel({
   /** The editions that can be chosen for the column. */
   editions: Edition[];
   editionId: string;
+  /** The edition being read, whose numbering `chapterRef` is in. */
+  fromEditionId: string;
   /** The chapter being read, e.g. 'John.3'. */
   chapterRef: string;
   /** The chapter's title as the reader shows it, e.g. 'John 3'. */
@@ -63,7 +66,7 @@ export function Parallel({
   useEffect(() => {
     let alive = true;
     (async () => {
-      const at = await source.locate(editionId, chapterRef);
+      const at = await source.locate(editionId, chapterRef, fromEditionId);
       const { passages, pages } = await source.passages(editionId, at.section_id);
       if (alive) setState({ key, passages, pages });
     })().catch(() => {
@@ -72,7 +75,7 @@ export function Parallel({
     return () => {
       alive = false;
     };
-  }, [source, editionId, chapterRef, key]);
+  }, [source, editionId, fromEditionId, chapterRef, key]);
 
   const ready = state?.key === key && 'passages' in state;
 
@@ -86,9 +89,10 @@ export function Parallel({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const lead = firstShown(box, across);
-        const ref = lead?.dataset.canon;
+        // By English numbering, so Septuagint Psalm 22 follows Psalm 23.
+        const ref = lead?.dataset.align;
         if (!lead || !ref) return;
-        const match = col.querySelector<HTMLElement>(`[data-canon="${CSS.escape(ref)}"]`);
+        const match = col.querySelector<HTMLElement>(`[data-align="${CSS.escape(ref)}"]`);
         if (!match) return;
         // Put the verse at the same height as it stands in the reader.
         const offset = Math.max(

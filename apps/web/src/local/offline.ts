@@ -11,9 +11,20 @@ import {
   formatReference,
   mapChapter,
   parseReference,
+  rangeRef,
   searchTerms,
 } from '@rlw/core';
-import type { Edition, Passage, SearchHit, Section } from '../api.ts';
+import type {
+  Edition,
+  GuideEdition,
+  LexiconEntry,
+  Passage,
+  PassageGuide,
+  SearchHit,
+  Section,
+  StudyPack,
+  WordStudy,
+} from '../api.ts';
 import type { LocalDb, Statement } from './db.ts';
 
 export interface PackagePassage extends Passage {
@@ -21,6 +32,9 @@ export interface PackagePassage extends Passage {
   seq: number;
   canon_lo: number | null;
   canon_hi: number | null;
+  /** The same verses in English (KJV) numbering; absent from older packages. */
+  kjv_lo?: number | null;
+  kjv_hi?: number | null;
 }
 export interface EditionPackage {
   version: string;
@@ -69,11 +83,12 @@ export class OfflineLibrary {
         params: [s.id, id, seq, s.kind, s.canon_ref, JSON.stringify(s)],
       });
     for (const p of pkg.passages) {
-      const { section_id, seq, canon_lo, canon_hi, ...passage } = p;
+      const { section_id, seq, canon_lo, canon_hi, kjv_lo, kjv_hi, ...passage } = p;
       stmts.push(
         {
-          sql: `insert into offline_passage (id, edition_id, section_id, seq, passage_key, canon_lo, canon_hi, data)
-                values (?, ?, ?, ?, ?, ?, ?, ?)`,
+          sql: `insert into offline_passage (id, edition_id, section_id, seq, passage_key, canon_lo, canon_hi,
+                                             kjv_lo, kjv_hi, data)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           params: [
             p.id,
             id,
@@ -82,6 +97,8 @@ export class OfflineLibrary {
             p.passage_key,
             canon_lo,
             canon_hi,
+            kjv_lo ?? canon_lo,
+            kjv_hi ?? canon_hi,
             JSON.stringify(passage),
           ],
         },
@@ -210,6 +227,263 @@ export class OfflineLibrary {
       mapped_to: mapped.shifted
         ? `${parsed.book.name} ${mapped.chapter}${mapped.verse ? `:${mapped.verse}` : ''}`
         : null,
+    };
+  }
+
+  // --------------------------------------------- study helps, offline
+  async studyPack(): Promise<{
+    version: string;
+    datasets: StudyPack['datasets'];
+    bytes: number;
+    downloaded_at: string;
+  } | null> {
+    const [r] = await this.db.query<{
+      version: string;
+      datasets: string;
+      bytes: number;
+      downloaded_at: string;
+    }>('select * from study_pack limit 1');
+    return r ? { ...r, datasets: JSON.parse(r.datasets) as StudyPack['datasets'] } : null;
+  }
+
+  /** Store the cross-references and lexicons, replacing any older copy; the pack row is written last. */
+  async storeStudyPack(pack: StudyPack, bytes: number, onProgress?: (done: number) => void) {
+    await this.removeStudyPack();
+    const stmts: Statement[] = [];
+    const ROWS = 250;
+    const x = pack.cross_references;
+    for (let i = 0; i < x.length; i += ROWS * 4) {
+      const part = x.slice(i, i + ROWS * 4);
+      stmts.push({
+        sql: `insert into study_xref (from_ord, to_lo, to_hi, votes) values ${Array.from(
+          { length: part.length / 4 },
+          () => '(?, ?, ?, ?)',
+        ).join(', ')}`,
+        params: part,
+      });
+    }
+    for (const e of pack.lexicon)
+      stmts.push({
+        sql: 'insert into study_lexicon (strong, data) values (?, ?)',
+        params: [e.strong, JSON.stringify(e)],
+      });
+    for (let i = 0; i < stmts.length; i += CHUNK) {
+      await this.db.batch(stmts.slice(i, i + CHUNK));
+      onProgress?.(Math.min(1, (i + CHUNK) / stmts.length));
+    }
+    await this.db.query(
+      'insert into study_pack (version, datasets, bytes, downloaded_at) values (?, ?, ?, ?)',
+      [pack.version, JSON.stringify(pack.datasets), bytes, new Date().toISOString()],
+    );
+  }
+
+  async removeStudyPack() {
+    await this.db.batch([
+      { sql: 'delete from study_pack', params: [] },
+      { sql: 'delete from study_xref', params: [] },
+      { sql: 'delete from study_lexicon', params: [] },
+    ]);
+  }
+
+  /**
+   * The Passage Guide from this device: the verses in each downloaded Bible,
+   * and related passages from the downloaded cross-references, with their
+   * text from the Bible being read. What other books say about the passage
+   * needs the server (its citations are not downloaded).
+   */
+  async guide(ref: string, editionId?: string | null): Promise<PassageGuide | null> {
+    const parsed = parseReference(ref);
+    if (!parsed) return null;
+    const at = (verse: number) =>
+      bibleOrd({ book: parsed.book.num, chapter: parsed.chapter, verse });
+    const lo = at(parsed.verse ?? 0);
+    const hi = at(parsed.verseEnd ?? parsed.verse ?? 999) + 1; // exclusive
+    // In English numbering, through the Bible being read (as the server does).
+    const [eng] = editionId
+      ? await this.db.query<{ lo: number | null; hi: number | null }>(
+          `select min(kjv_lo) as lo, max(kjv_hi) as hi from offline_passage
+            where edition_id = ? and canon_lo < ? and canon_hi > ?
+              and json_extract(data, '$.kind') = 'verse'`,
+          [editionId, hi, lo],
+        )
+      : [];
+    const start = eng?.lo ?? lo;
+    const end = eng?.hi ?? hi;
+    const rows = await this.db.query<{
+      edition_id: string;
+      edition: string;
+      section_id: string;
+      id: string;
+      passage_key: string;
+      data: string;
+    }>(
+      `select p.edition_id, e.edition, p.section_id, p.id, p.passage_key, p.data
+         from offline_passage p join offline_edition e on e.id = p.edition_id
+        where json_extract(e.edition, '$.work_kind') = 'scripture'
+          and json_extract(p.data, '$.kind') = 'verse'
+          and coalesce(p.kjv_lo, p.canon_lo) < ? and coalesce(p.kjv_hi, p.canon_hi) > ?
+        order by p.edition_id, p.seq limit 400`,
+      [end, start],
+    );
+    const editions: GuideEdition[] = [];
+    for (const r of rows) {
+      let ed = editions.find((e) => e.edition_id === r.edition_id);
+      if (!ed) {
+        const e = JSON.parse(r.edition) as Edition;
+        ed = {
+          edition_id: r.edition_id,
+          abbreviation: e.abbreviation,
+          title: e.title,
+          language: e.language,
+          section_id: r.section_id,
+          passages: [],
+        };
+        editions.push(ed);
+      }
+      if (ed.passages.length < 40)
+        ed.passages.push({
+          id: r.id,
+          passage_key: r.passage_key,
+          text: (JSON.parse(r.data) as Passage).text,
+        });
+    }
+    editions.sort(
+      (a, b) =>
+        (a.abbreviation ?? '\uffff').localeCompare(b.abbreviation ?? '\uffff') ||
+        a.title.localeCompare(b.title),
+    );
+    const textFrom = editions.some((e) => e.edition_id === editionId)
+      ? (editionId as string)
+      : (editions[0]?.edition_id ?? null);
+    const pairs = await this.db.query<{ lo: number; hi: number; votes: number }>(
+      `select to_lo as lo, to_hi as hi, max(votes) as votes from study_xref
+        where from_ord >= ? and from_ord < ? and not (to_lo < ? and to_hi >= ?)
+        group by to_lo, to_hi order by votes desc, to_lo limit 50`,
+      [start, end, end, start],
+    );
+    const cross_references = [];
+    for (const x of pairs) {
+      const verses = textFrom
+        ? await this.db.query<{ id: string; section_id: string; data: string }>(
+            `select id, section_id, data from offline_passage
+              where edition_id = ? and json_extract(data, '$.kind') = 'verse'
+                and coalesce(kjv_lo, canon_lo) <= ? and coalesce(kjv_hi, canon_hi) > ?
+              order by seq limit 20`,
+            [textFrom, x.hi, x.lo],
+          )
+        : [];
+      const first = verses[0];
+      const text = verses.map((v) => (JSON.parse(v.data) as Passage).text).join(' ');
+      cross_references.push({
+        ...rangeRef(x.lo, x.hi),
+        votes: x.votes,
+        text: first ? text.slice(0, 400) : null,
+        edition_id: first ? textFrom : null,
+        section_id: first?.section_id ?? null,
+        passage_id: first?.id ?? null,
+      });
+    }
+    return {
+      label: formatReference(parsed),
+      editions,
+      discussed: [],
+      cross_references,
+      offline: true,
+    };
+  }
+
+  /**
+   * Word study from this device: the downloaded lexicon entry, and the uses
+   * in downloaded Bibles that mark Strong's numbers (found in their markup).
+   */
+  async word(strong: string, editionId?: string | null): Promise<WordStudy | null> {
+    const [lex] = await this.db.query<{ data: string }>(
+      'select data from study_lexicon where strong = ?',
+      [strong],
+    );
+    const entry = lex ? (JSON.parse(lex.data) as LexiconEntry) : null;
+    const rows = await this.db.query<{
+      edition_id: string;
+      edition: string;
+      id: string;
+      section_id: string;
+      passage_key: string;
+      data: string;
+    }>(
+      `select p.edition_id, e.edition, p.id, p.section_id, p.passage_key, p.data
+         from offline_passage p join offline_edition e on e.id = p.edition_id
+        where instr(json_extract(p.data, '$.markup'), ?) > 0
+        order by p.edition_id, p.seq`,
+      [strong],
+    );
+    type Use = {
+      id: string;
+      section_id: string;
+      passage_key: string;
+      p: Passage;
+      spans: [number, number][];
+    };
+    const byEdition = new Map<string, { edition: Edition; uses: Use[]; n: number }>();
+    for (const r of rows) {
+      const p = JSON.parse(r.data) as Passage;
+      const spans = p.markup
+        .filter((m) => m.type === 'word' && (m.attrs?.strong ?? '').split(/\s+/).includes(strong))
+        .map((m) => [m.start, m.end] as [number, number]);
+      if (spans.length === 0) continue;
+      let ed = byEdition.get(r.edition_id);
+      if (!ed) {
+        ed = { edition: JSON.parse(r.edition) as Edition, uses: [], n: 0 };
+        byEdition.set(r.edition_id, ed);
+      }
+      ed.uses.push({ id: r.id, section_id: r.section_id, passage_key: r.passage_key, p, spans });
+      ed.n += spans.length;
+    }
+    const editions = [...byEdition.entries()]
+      .sort((a, b) => b[1].n - a[1].n)
+      .map(([edition_id, e]) => ({
+        edition_id,
+        abbreviation: e.edition.abbreviation,
+        title: e.edition.title,
+        count: e.n,
+      }));
+    const chosen = editions.find((e) => e.edition_id === editionId) ?? editions[0];
+    if (!entry && !chosen) return null;
+    const uses = chosen ? (byEdition.get(chosen.edition_id)?.uses ?? []) : [];
+    const renderings = new Map<string, number>();
+    for (const u of uses)
+      for (const [a, b] of u.spans) {
+        const form = [...u.p.text]
+          .slice(a, b)
+          .join('')
+          .toLowerCase()
+          .replace(/[^\p{L}\p{M}' -]/gu, '')
+          .trim();
+        if (form) renderings.set(form, (renderings.get(form) ?? 0) + 1);
+      }
+    return {
+      strong,
+      entry,
+      edition: chosen
+        ? { edition_id: chosen.edition_id, abbreviation: chosen.abbreviation, title: chosen.title }
+        : null,
+      editions,
+      count: chosen?.count ?? 0,
+      renderings: [...renderings]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 12)
+        .map(([text, count]) => ({ text, count })),
+      occurrences: uses.slice(0, 300).map((u) => {
+        const ref = u.p.canon_ref ? parseReference(u.p.canon_ref) : null;
+        return {
+          passage_id: u.id,
+          section_id: u.section_id,
+          passage_key: u.passage_key,
+          label: ref ? formatReference(ref) : u.passage_key,
+          text: u.p.text,
+          spans: u.spans,
+        };
+      }),
+      offline: true,
     };
   }
 

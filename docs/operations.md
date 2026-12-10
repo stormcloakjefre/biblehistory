@@ -135,12 +135,26 @@ docker compose -f deploy/compose.yaml start api
 `restore.sh` takes a local file or an rclone path, asks you to type
 `restore`, and replaces the database contents in a single transaction.
 
-### Restore drill (every few months)
+### Restore drill
 
-A backup is only proven by restoring it. On your laptop or a throwaway VPS:
-bring up the stack with the same `deploy/.env`, restore last night's dump,
-sign in, and check that recent notes are there. Write the date of the drill
-in this file.
+A backup is only proven by restoring it. `scripts/restore-check.sh` does this
+automatically: it fetches the newest dump from the remote, restores it into a
+throwaway Postgres container beside the running stack (the live database is
+not touched), checks that accounts, editions, passages and writing came back,
+that the dump is under two days old, and that a sample of library files is on
+the remote. Run it once by hand, then monthly (`sudo crontab -e`):
+
+```
+41 4 2 * * cd /home/you/biblehistory && scripts/restore-check.sh >> /var/log/rlw-restore-check.log 2>&1
+```
+
+To be told when it fails, set `ALERT_URL` in `deploy/.env` to an
+[ntfy.sh](https://ntfy.sh) topic (`https://ntfy.sh/<a-long-random-name>`, and
+subscribe to it in the ntfy app) or any webhook that takes a plain-text POST.
+
+Every few months, also do a full drill by hand: on your laptop or a throwaway
+VPS, bring up the stack with the same `deploy/.env`, restore last night's
+dump, sign in, and check that recent notes are there. Write the date here.
 
 | Date | Dump restored | Result |
 |---|---|---|
@@ -150,7 +164,21 @@ in this file.
 
 * **Uptime:** a free external monitor (e.g. UptimeRobot, Better Stack) on
   `https://DOMAIN/api/health`. It returns 200 when the API can reach the
-  database and 503 when it cannot.
+  database and 503 when it cannot. Docker checks the same endpoint every 30
+  seconds; `docker compose -f deploy/compose.yaml ps` shows the API as
+  `unhealthy` when it fails.
+* **Errors on devices:** the app reports unexpected errors (sync failures,
+  crashes) to the server: the message, where it happened and the build, never
+  your text. Read the last week's:
+
+  ```bash
+  docker compose -f deploy/compose.yaml exec api node dist/admin.js errors --days 7
+  ```
+
+  A sync error that repeats is worth a look before it costs writing. Reports
+  are kept 90 days.
+* **Backup restores:** the monthly restore check (section 4) alerts
+  `ALERT_URL` when the newest backup does not restore.
 * **Backups:** check `/var/log/rlw-backup.log` now and then, or add a
   heartbeat monitor (e.g. healthchecks.io) by appending
   `&& curl -fsS https://hc-ping.com/<your-id>` to the cron line.
@@ -233,6 +261,16 @@ stored for them.
   on openbible.info/labs/cross-references before the first import.
 * `importer lexicon` loads Strong's Hebrew and Greek dictionaries (Open
   Scriptures, CC BY-SA) for word study.
+* `importer versification` loads SIL's versification mappings (MIT licence):
+  how the Hebrew Bible and the Septuagint number verses compared with English
+  Bibles (Septuagint Psalm 22 is Psalm 23; Hebrew psalm titles are verse 1;
+  Malachi 4 is Malachi 3:19–24). The Passage Guide, parallel editions, Ask
+  and cross-references then line these Bibles up verse by verse. Without it,
+  only whole Septuagint psalms and a few chapters are matched.
+
+Readers can download the cross-references and lexicons together as **study
+helps** (Offline reading → Study helps), so the Passage Guide and word study
+work offline too. A device offers an update when either is re-imported.
 
 Word study also needs Bibles with Strong's numbers kept. A KJV imported before
 word study was added gets them by running `importer eng-kjv` again: the
@@ -242,7 +280,7 @@ it is. After an update that adds these features:
 
 ```bash
 git pull && docker compose -f deploy/compose.yaml up -d --build   # runs the new migrations
-docker compose -f deploy/compose.yaml run --rm importer crossrefs lexicon eng-kjv
+docker compose -f deploy/compose.yaml run --rm importer crossrefs lexicon versification eng-kjv
 ```
 
 Each book stands on a shelf (Scripture, Ante-Nicene Fathers, Church History,

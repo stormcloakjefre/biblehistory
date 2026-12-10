@@ -972,6 +972,7 @@ export function ReaderPane() {
             <Elsewhere onClose={closePanels} />
           ) : shown === 'guide' ? (
             <Guide
+              source={source}
               guideRef={guideRef}
               atRef={atVerse}
               editionId={editionId}
@@ -979,7 +980,12 @@ export function ReaderPane() {
               onClose={closePanels}
             />
           ) : shown === 'word' ? (
-            <WordStudy strong={wordStrong} editionId={editionId} onClose={closePanels} />
+            <WordStudy
+              source={source}
+              strong={wordStrong}
+              editionId={editionId}
+              onClose={closePanels}
+            />
           ) : checking && hasPages && editionId && sectionId && !results ? (
             <div className="reader-text">
               <CheckText
@@ -1131,6 +1137,7 @@ export function ReaderPane() {
             source={source}
             editions={parallelOptions}
             editionId={parallel.id}
+            fromEditionId={editionId}
             chapterRef={current.canon_ref}
             title={titleOf(current)}
             follow={followBox}
@@ -1153,6 +1160,7 @@ export function ReaderPane() {
             {panel === 'elsewhere' && <Elsewhere onClose={closePanels} />}
             {panel === 'guide' && (
               <Guide
+                source={source}
                 guideRef={guideRef}
                 atRef={atVerse}
                 editionId={editionId}
@@ -1161,7 +1169,12 @@ export function ReaderPane() {
               />
             )}
             {panel === 'word' && (
-              <WordStudy strong={wordStrong} editionId={editionId} onClose={closePanels} />
+              <WordStudy
+                source={source}
+                strong={wordStrong}
+                editionId={editionId}
+                onClose={closePanels}
+              />
             )}
           </aside>
         )}

@@ -123,6 +123,8 @@ export interface Passage {
   page_end: number | null;
   page_breaks: { offset: number; page_index: number }[];
   canon_ref: string | null;
+  /** The English (KJV) reference, where this Bible numbers the verse differently (Septuagint Psalms). */
+  kjv_ref?: string;
   /** Where its lines sit on the original pages (PDFs, 3.1). Only from the server. */
   geometry?: import('@rlw/core').LineBox[] | null;
   /** 'ocr_unreviewed' for text recognition's unchecked text (3.2). */
@@ -152,10 +154,11 @@ export interface Located {
   mapped_to: string | null;
 }
 
-export const locate = (editionId: string, ref: string) =>
+/** `from`: the edition whose numbering `ref` is in, when not English (KJV) numbering. */
+export const locate = (editionId: string, ref: string, from?: string) =>
   request<Located>(
     'GET',
-    `/api/library/editions/${editionId}/locate?ref=${encodeURIComponent(ref)}`,
+    `/api/library/editions/${editionId}/locate?ref=${encodeURIComponent(ref)}${from ? `&from=${from}` : ''}`,
   );
 
 export interface SearchHit {
@@ -245,13 +248,17 @@ export interface GuideCrossReference {
   passage_id: string | null;
 }
 
+export interface PassageGuide {
+  label: string;
+  editions: GuideEdition[];
+  discussed: GuideMention[];
+  cross_references: GuideCrossReference[];
+  /** Built on this device from downloads, without the server. */
+  offline?: boolean;
+}
+
 export const fetchGuide = (ref: string, editionId?: string | null) =>
-  request<{
-    label: string;
-    editions: GuideEdition[];
-    discussed: GuideMention[];
-    cross_references: GuideCrossReference[];
-  }>(
+  request<PassageGuide>(
     'GET',
     `/api/library/guide?ref=${encodeURIComponent(ref)}${editionId ? `&edition=${editionId}` : ''}`,
   );
@@ -287,6 +294,8 @@ export interface WordStudy {
     /** Where the word is in the verse (code points). */
     spans: [number, number][];
   }[];
+  /** Built on this device from downloads, without the server. */
+  offline?: boolean;
 }
 
 export const fetchWord = (strong: string, editionId?: string | null) =>
@@ -325,10 +334,14 @@ export const saveRevision = (docId: string, reason: 'manual' | 'before_restore',
 
 // ------------------------------------------------------------ offline downloads
 /** A whole edition for the device (local/offline.ts), and its size as downloaded. */
-export async function fetchPackage<T>(editionId: string): Promise<{ pkg: T; bytes: number }> {
+export const fetchPackage = <T>(editionId: string) =>
+  fetchLarge<T>(`/api/library/editions/${editionId}/package`);
+
+/** A large download (an edition, the study pack), with its size in bytes. */
+async function fetchLarge<T>(url: string): Promise<{ pkg: T; bytes: number }> {
   let res: Response;
   try {
-    res = await fetch(`/api/library/editions/${editionId}/package`, { credentials: 'same-origin' });
+    res = await fetch(url, { credentials: 'same-origin' });
   } catch {
     throw new NetworkError('network');
   }
@@ -657,3 +670,18 @@ export const setBudget = (userId: string, monthlyLimitUsd: number, askBeforePaid
     monthly_limit_usd: monthlyLimitUsd,
     ask_before_paid: askBeforePaid,
   });
+
+/** Cross-references and lexicons for study offline (GET /api/library/study-pack). */
+export interface StudyPack {
+  version: string;
+  datasets: { key: string; title: string; attribution_text: string }[];
+  /** Flat: from, first, last, votes for each pair. */
+  cross_references: number[];
+  lexicon: LexiconEntry[];
+}
+
+export const fetchStudyPack = () => fetchLarge<StudyPack>('/api/library/study-pack');
+export const fetchStudyPackVersion = () =>
+  request<{ version: string | null }>('GET', '/api/library/study-pack?version_only=1').then(
+    (r) => r.version,
+  );
