@@ -4195,3 +4195,359 @@ button.link {
 .book-volume .book-td:first-child {
   padding-inline-start: 1.5rem;
 }
+
+/* ------------------------------------------------------------------ timeline */
+.timeline {
+  padding-inline: max(2rem, calc((100% - 52rem) / 2));
+  font-size: 1rem;
+  --rail: 7.5rem;
+}
+.timeline .panel-tools {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+[data-era="apostolic"] {
+  --era: #2f4a36;
+}
+[data-era="ante-nicene"] {
+  --era: #6b3a34;
+}
+[data-era="nicene"] {
+  --era: #8a5a2a;
+}
+[data-era="medieval"] {
+  --era: #3d5168;
+}
+[data-era="reformation"] {
+  --era: #6b5426;
+}
+[data-era="puritan"] {
+  --era: #4b4260;
+}
+[data-era="awakening"] {
+  --era: #55633a;
+}
+[data-era="missions"] {
+  --era: #2f5a5a;
+}
+[data-era="holiness"] {
+  --era: #8a4a2a;
+}
+.tl-top {
+  position: sticky;
+  top: -1.75rem;
+  z-index: 2;
+  margin: -0.25rem 0 1.5rem;
+  padding: 0.5rem 0 0.6rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--sans);
+}
+.tl-ribbon {
+  position: relative;
+  display: flex;
+  height: 2.1rem;
+  border-radius: 0.4rem;
+  overflow: hidden;
+}
+.tl-band {
+  flex-basis: 0;
+  min-width: 0.4rem;
+  padding: 0 0.35rem;
+  border: 0;
+  border-inline-end: 1px solid var(--surface);
+  background: var(--era);
+  color: #f6f1e4;
+  font-size: 0.68rem;
+  line-height: 1.1;
+  text-align: start;
+  cursor: pointer;
+  opacity: 0.9;
+}
+.tl-band:hover,
+.tl-band:focus-visible {
+  opacity: 1;
+}
+.tl-band-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.tl-tick {
+  position: absolute;
+  bottom: 0;
+  width: 3px;
+  height: 0.45rem;
+  margin-left: -1px;
+  padding: 0;
+  border: 0;
+  border-radius: 1px;
+  background: color-mix(in srgb, #fff 80%, transparent);
+  cursor: pointer;
+}
+.tl-tick:hover {
+  height: 0.8rem;
+  background: #fff;
+}
+.tl-scale {
+  position: relative;
+  height: 1rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+.tl-year {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.tl-show {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.tl-show label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+.tl-era {
+  margin-bottom: 2.5rem;
+  scroll-margin-top: 7rem;
+}
+.tl-era-head {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-inline-start: 4px solid var(--era);
+  border-radius: 0 0.4rem 0.4rem 0;
+  background: color-mix(in srgb, var(--era) 8%, var(--surface));
+}
+.tl-era-head h3 {
+  display: inline;
+  margin: 0 0.6rem 0 0;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: var(--era);
+}
+.tl-era-dates {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.tl-era-head p {
+  margin: 0.35rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.tl-line {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-line::before {
+  content: "";
+  position: absolute;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  left: calc(var(--rail) + 0.7rem);
+  width: 2px;
+  background: color-mix(in srgb, var(--era) 35%, var(--line));
+}
+.tl-entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--rail) 1.4rem minmax(0, 1fr);
+  grid-template-areas: "when mark body";
+  column-gap: 0.6rem;
+  padding: 0.45rem 0.4rem 0.9rem 0;
+  border-radius: 0.4rem;
+  scroll-margin-top: 8rem;
+  transition: background-color 0.6s ease;
+}
+.tl-entry[data-flash] {
+  background: var(--accent-soft);
+}
+.tl-when {
+  grid-area: when;
+  padding-top: 0.15rem;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--muted);
+  text-align: end;
+}
+.tl-dot,
+.tl-mark {
+  grid-area: mark;
+  justify-self: center;
+  position: relative;
+  z-index: 1;
+}
+.tl-dot {
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-top: 0.3rem;
+  border: 2px solid var(--era);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.tl-person[data-books] .tl-dot {
+  background: var(--era);
+}
+.tl-mark {
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.05rem;
+  border-radius: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+}
+.tl-event[data-kind="council"] .tl-mark,
+.tl-event[data-kind="scripture"] .tl-mark {
+  color: var(--accent-ink);
+}
+.tl-event[data-kind="persecution"] .tl-mark {
+  color: #8a3a2a;
+}
+.tl-event[data-kind="revival"] .tl-mark,
+.tl-event[data-kind="mission"] .tl-mark {
+  color: #8a5a2a;
+}
+.tl-body {
+  grid-area: body;
+  min-width: 0;
+}
+.tl-name,
+.tl-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.tl-title {
+  font-weight: 500;
+  font-style: italic;
+}
+.tl-role,
+.tl-summary {
+  margin: 0.15rem 0 0;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.tl-summary {
+  color: var(--muted);
+}
+.tl-life {
+  position: relative;
+  display: block;
+  height: 3px;
+  margin: 0.5rem 0 0.1rem;
+  max-width: 24rem;
+  border-radius: 2px;
+  background: var(--line);
+}
+.tl-life-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: var(--era);
+}
+.tl-books,
+.tl-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tl-books > li {
+  min-width: 0;
+  max-width: 100%;
+}
+.tl-book {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.35rem;
+  background: var(--surface);
+  color: var(--accent-ink);
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  text-align: start;
+  cursor: pointer;
+}
+.tl-book:hover {
+  background: var(--accent-soft);
+}
+.tl-book-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-book-note {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.tl-more {
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  padding: 0.3rem 0.2rem;
+}
+.tl-contemporaries {
+  margin: 0.45rem 0 0;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+}
+.tl-foot {
+  font-family: var(--sans);
+  font-size: 0.8rem;
+}
+@media (max-width: 640px) {
+  .timeline {
+    padding-inline: 1rem;
+    --rail: 0rem;
+  }
+  .tl-line::before {
+    left: 0.7rem;
+  }
+  .tl-entry {
+    grid-template-columns: 1.4rem minmax(0, 1fr);
+    grid-template-areas:
+      "mark when"
+      "mark body";
+    column-gap: 0.6rem;
+  }
+  .tl-when {
+    text-align: start;
+    padding-top: 0;
+  }
+  .tl-band-name {
+    display: none;
+  }
+  .tl-era-dates {
+    display: block;
+    margin-top: 0.15rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tl-entry {
+    transition: none;
+  }
+}

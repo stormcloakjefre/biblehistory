@@ -4,6 +4,7 @@ import {
   Compass,
   Download,
   Globe,
+  History,
   LibraryBig,
   type LucideIcon,
   MessageCircleQuestion,
@@ -20,6 +21,12 @@ export type Mode = 'read' | 'both' | 'write';
 /** The study tools, in the order they appear in the sidebar and the phone's More menu. */
 export const STUDY_TOOLS: { panel: ReaderPanel; label: string; hint: string; icon: LucideIcon }[] =
   [
+    {
+      panel: 'timeline',
+      label: 'Timeline',
+      hint: 'The church’s history, with the library’s authors and books on it',
+      icon: History,
+    },
     {
       panel: 'guide',
       label: 'Passage guide',

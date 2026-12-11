@@ -1,4 +1,4 @@
-import { anchorSegments, formatReference, parseReference } from '@rlw/core';
+import { anchorSegments, formatReference, parseReference, timelineFor } from '@rlw/core';
 import {
   ChevronLeft,
   ChevronRight,
@@ -6,6 +6,7 @@ import {
   Columns2,
   Download,
   Ellipsis,
+  History,
   Info,
   ListCollapse,
   ScanText,
@@ -51,11 +52,20 @@ import { Parallel, parallelChoices, useParallelEdition } from './Parallel.tsx';
 import { Passages } from './Passages.tsx';
 import type { PaintedHighlight } from './PassageText.tsx';
 import { firstShown, usePaging, useReadingMode } from './paging.ts';
-import { forgetGuideRef, setPanel, useGuideRef, useReaderPanel, useWordStrong } from './panels.ts';
+import {
+  forgetGuideRef,
+  openTimeline,
+  setPanel,
+  useGuideRef,
+  useReaderPanel,
+  useTimelineFocus,
+  useWordStrong,
+} from './panels.ts';
 import { GhostSelect, ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
+import { Timeline } from './Timeline.tsx';
 import { WordStudy } from './WordStudy.tsx';
 
 const PLACE = 'rlw.reader.place';
@@ -627,6 +637,16 @@ export function ReaderPane() {
   };
 
   const groups = useMemo(() => shelvesOf(editions ?? []), [editions]);
+  const timelineFocus = useTimelineFocus();
+  /** Where this book stands on the timeline: its author, or else the event it tells of. */
+  const onTimeline = useMemo(() => {
+    if (!edition) return null;
+    const { people, events } = timelineFor(edition);
+    const who = people[0];
+    if (who) return { id: who.id, label: `${who.name}, ${who.dates}` };
+    const what = events[0];
+    return what ? { id: what.id, label: `${what.title}, ${what.dates}` } : null;
+  }, [edition]);
 
   /** Ask stays mounted once used, wherever it shows, so a conversation survives. */
   const askBlock = askUsed && (
@@ -884,6 +904,18 @@ export function ReaderPane() {
                     Summarise this section
                   </MenuItem>
                 )}
+                {onTimeline && (
+                  <MenuItem
+                    icon={<History size={16} />}
+                    hint={onTimeline.label}
+                    onSelect={() => {
+                      close();
+                      openTimeline(onTimeline.id);
+                    }}
+                  >
+                    See on the timeline
+                  </MenuItem>
+                )}
                 {edition && (
                   <MenuItem
                     icon={<Info size={16} />}
@@ -936,6 +968,16 @@ export function ReaderPane() {
               groups={groups}
               editionId={editionId}
               downloaded={new Set((downloaded ?? []).map((d) => d.id))}
+              onClose={closePanels}
+              onOpen={(id) => {
+                closePanels();
+                void openEdition(id);
+              }}
+            />
+          ) : shown === 'timeline' ? (
+            <Timeline
+              editions={editions ?? []}
+              focus={timelineFocus}
               onClose={closePanels}
               onOpen={(id) => {
                 closePanels();
