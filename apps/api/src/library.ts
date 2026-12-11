@@ -47,7 +47,7 @@ export function registerLibrary(
     withUser(db, uid(req), async (tx) => ({
       editions: (
         await sql<Record<string, unknown>>`
-          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume, e.shelf,
+          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume, e.shelf, e.catalogue_key,
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
                  e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,
@@ -520,7 +520,7 @@ export function registerLibrary(
     return withUser(db, uid(req), async (tx) => {
       const edition = (
         await sql<Record<string, unknown>>`
-          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume, e.shelf,
+          select e.id, e.title, e.abbreviation, e.language, e.versification, e.series, e.volume, e.shelf, e.catalogue_key,
                  e.license_status, e.license_name, e.license_url, e.rights_note, e.attribution_text,
                  e.text_locked, e.source_url, e.owner_user_id is not null as private,
                  e.uploaded_by_user as uploaded, e.csl->'author'->0->>'literal' as author,

@@ -13,7 +13,8 @@ export type ReaderPanel =
   | 'marks'
   | 'downloads'
   | 'elsewhere'
-  | 'shelf';
+  | 'shelf'
+  | 'timeline';
 
 let current: ReaderPanel | null = null;
 const listeners = new Set<() => void>();
@@ -98,5 +99,28 @@ export function useWordStrong(): string | null {
       return () => wordListeners.delete(l);
     },
     () => wordStrong,
+  );
+}
+
+/** The person or event the timeline goes to when it opens ('augustine'). */
+let timelineFocus: string | null = null;
+const timelineListeners = new Set<() => void>();
+
+/** Open the timeline, at a person or event or (null) where it was. */
+export function openTimeline(focus: string | null) {
+  if (focus !== timelineFocus) {
+    timelineFocus = focus;
+    for (const l of timelineListeners) l();
+  }
+  setPanel('timeline');
+}
+
+export function useTimelineFocus(): string | null {
+  return useSyncExternalStore(
+    (l) => {
+      timelineListeners.add(l);
+      return () => timelineListeners.delete(l);
+    },
+    () => timelineFocus,
   );
 }

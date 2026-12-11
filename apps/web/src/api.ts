@@ -91,6 +91,8 @@ export interface Edition {
   volume?: string | null;
   /** When the work was written or first published, as the catalogue gives it. */
   date_display?: string | null;
+  /** The importer's key for a library book ('npnf1-01', 'pg-josephus-war'); none for uploads. */
+  catalogue_key?: string | null;
 }
 
 export interface Section {

@@ -11,4 +11,5 @@ export * from './quotation.ts';
 export * from './reference.ts';
 export * from './search-fold.ts';
 export * from './text.ts';
+export * from './timeline.ts';
 export * from './ydoc.ts';
