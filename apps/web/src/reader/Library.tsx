@@ -1,7 +1,8 @@
-import { Check, ChevronDown, ChevronRight, LayoutGrid, List } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, LayoutGrid, List, Pin, PinOff, X } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Edition } from '../api.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
+import { forgetReading, type Recent, togglePin, usePins, useRecent } from './recent.ts';
 
 /**
  * Shelves in the order the library shows them, each with its cover colour.
@@ -143,6 +144,12 @@ export function Library({
     );
   };
   const count = groups.reduce((n, [, list]) => n + list.length, 0);
+  const byId = new Map(
+    groups.flatMap(([name, list]) => list.map((e) => [e.id, { e, name }] as const)),
+  );
+  const recent = useRecent().filter((r) => byId.has(r.id));
+  const pins = usePins().filter((id) => byId.has(id));
+  const pinned = new Set(pins);
 
   const cover = (e: Edition, tone: string, label?: string | null) => (
     <span className="cover" data-tone={tone} data-variant={variant(e.title)} aria-hidden="true">
@@ -168,8 +175,60 @@ export function Library({
     </span>
   );
 
+  const pinButton = (e: Edition) => (
+    <button
+      type="button"
+      className="cover-pin"
+      aria-pressed={pinned.has(e.id)}
+      aria-label={pinned.has(e.id) ? `Unpin ${e.title}` : `Pin ${e.title}`}
+      title={pinned.has(e.id) ? 'Unpin' : 'Pin to the top of the library'}
+      onClick={() => togglePin(e.id)}
+    >
+      {pinned.has(e.id) ? <PinOff size={14} /> : <Pin size={14} />}
+    </button>
+  );
+
+  /** A book in Continue reading: where the reader was, and how far through. */
+  const reading = (r: Recent) => {
+    const hit = byId.get(r.id);
+    if (!hit) return null;
+    const { e, name } = hit;
+    const pct = Math.round(r.progress * 100);
+    return (
+      <li key={e.id} className="cover-item">
+        <button
+          type="button"
+          className="cover-button"
+          aria-current={e.id === editionId ? 'true' : undefined}
+          onClick={() => onOpen(e.id)}
+        >
+          {cover(e, TONE.get(name) ?? 'other')}
+          <span className="cover-progress" aria-hidden="true">
+            <span className="cover-progress-bar" style={{ width: `${Math.max(3, pct)}%` }} />
+          </span>
+          <span className="cover-caption">
+            <span className="cover-name">{e.title}</span>
+            <span className="muted">
+              {[r.label, pct > 0 ? `${pct}% through` : 'Just started'].filter(Boolean).join(' · ')}
+            </span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="cover-pin"
+          aria-label={`Remove ${e.title} from Continue reading`}
+          title="Remove from Continue reading"
+          onClick={() => forgetReading(e.id)}
+        >
+          <X size={14} />
+        </button>
+      </li>
+    );
+  };
+
   const book = (e: Edition, tone: string) => (
-    <li key={e.id}>
+    <li key={e.id} className="cover-item">
+      {pinButton(e)}
       <button
         type="button"
         className="cover-button"
@@ -226,6 +285,23 @@ export function Library({
           </button>
         </fieldset>
       </PanelHeader>
+      {!needle && recent.length > 0 && (
+        <section className="shelf-row" aria-label="Continue reading">
+          <h3>Continue reading</h3>
+          <ul className="covers">{recent.map(reading)}</ul>
+        </section>
+      )}
+      {!needle && pins.length > 0 && (
+        <section className="shelf-row" aria-label="Pinned">
+          <h3>Pinned</h3>
+          <ul className="covers">
+            {pins.map((id) => {
+              const hit = byId.get(id);
+              return hit ? book(hit.e, TONE.get(hit.name) ?? 'other') : null;
+            })}
+          </ul>
+        </section>
+      )}
       {shown.length > 1 && (
         <nav className="shelf-jump" aria-label="Shelves">
           {shown.map(([name]) => (

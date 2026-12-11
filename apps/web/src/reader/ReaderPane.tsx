@@ -62,6 +62,7 @@ import {
   useWordStrong,
 } from './panels.ts';
 import { GhostSelect, ReadingProgress, TextSizeMenu, useTextSize } from './ReaderTools.tsx';
+import { noteReading } from './recent.ts';
 import { SelectionBar } from './SelectionBar.tsx';
 import { Shelf } from './Shelf.tsx';
 import { LibrarySource } from './source.ts';
@@ -300,6 +301,16 @@ export function ReaderPane() {
       : readable[0]?.id;
   const at = readable.findIndex((s) => s.id === sectionId);
   const current = readable[at];
+  // Continue reading, in the library: this book, at this section.
+  useEffect(() => {
+    if (!editionId || !current) return;
+    noteReading({
+      id: editionId,
+      section: current.id,
+      label: names.get(current.id) ?? current.title ?? '',
+      progress: readable.length > 1 ? at / (readable.length - 1) : 1,
+    });
+  }, [editionId, current, names, at, readable.length]);
 
   // This edition's highlights and bookmarks, from this device's database.
   const editionMarks = useStoreQuery(
