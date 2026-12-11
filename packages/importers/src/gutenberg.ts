@@ -6,9 +6,11 @@
  *   - Chapters start at the book's chapter headings (the shallowest heading
  *     level used three or more times, else twice; the next repeated level
  *     down becomes subsections).
+ *   - A table row of plain cells is one passage, its cells separated by " · ".
  *   - Printed page numbers (<span class="pagenum">) become page breaks.
  *   - Footnote anchors become note points holding the footnote's text, and
- *     the footnote blocks themselves are not repeated as paragraphs.
+ *     the footnote blocks themselves are not repeated as paragraphs (also
+ *     where a TEI-made book lists its notes at the end).
  */
 import { type DefaultTreeAdapterMap, parse } from 'parse5';
 import type { ImportedEdition, ImportedPassage, Span } from './model.ts';
@@ -101,6 +103,29 @@ export function parseGutenbergHtml(html: string): ImportedEdition & { title: str
     let body = textOf(el).replace(/\s+/g, ' ').trim();
     if (label) body = body.replace(textOf(label).trim(), '').trim();
     for (const id of ids) footnotes.set(id, body);
+  }
+  // Books made from TEI put their notes at the end as a list: a label (the
+  // anchor's target) and then the note. The notes and their heading are kept
+  // out of the reading text.
+  for (const el of all) {
+    if (el.tagName !== 'dl' || !hasClass(el, 'tei-list-footnotes')) continue;
+    footnoteEls.add(el);
+    const holder = el.parentNode as Element | null;
+    if (holder && 'tagName' in holder && attr(holder, 'id') === 'footnotes')
+      footnoteEls.add(holder);
+    let ids: string[] = [];
+    for (const c of el.childNodes) {
+      if (!isEl(c)) continue;
+      if (c.tagName === 'dt')
+        ids = [c, ...walk(c)]
+          .map((a) => attr(a, 'id') ?? attr(a, 'name'))
+          .filter(Boolean) as string[];
+      else if (c.tagName === 'dd') {
+        const body = textOf(c).replace(/\s+/g, ' ').trim();
+        for (const id of ids) footnotes.set(id, body);
+        ids = [];
+      }
+    }
   }
 
   // Heading levels in use, outside the Gutenberg header and footer.
@@ -269,6 +294,24 @@ export function parseGutenbergHtml(html: string): ImportedEdition & { title: str
         passageFrom(c.childNodes, 'heading', attr(c, 'id'));
         continue;
       }
+      // A table row of plain cells is one passage, its cells side by side: an
+      // index entry or a row of figures, not a passage for every cell.
+      if (c.tagName === 'tr') {
+        const cells = c.childNodes.filter(
+          (x): x is Element => isEl(x) && (x.tagName === 'td' || x.tagName === 'th'),
+        );
+        if (cells.length > 0 && cells.every((x) => !hasBlocks(x))) {
+          flush();
+          const filled = cells.filter((x) => textOf(x).trim());
+          if (filled.length > 0)
+            passageFrom(
+              filled.flatMap((x, i) => (i === 0 ? x.childNodes : [cellGap(), ...x.childNodes])),
+              'paragraph',
+              attr(c, 'id'),
+            );
+          continue;
+        }
+      }
       if (BLOCK.has(c.tagName) && !hasBlocks(c)) {
         flush();
         passageFrom(c.childNodes, c.tagName === 'pre' ? 'block' : 'paragraph', attr(c, 'id'));
@@ -299,6 +342,10 @@ export function parseGutenbergHtml(html: string): ImportedEdition & { title: str
   if (out.passages.length === 0) out.warnings.push('no text found');
   return out;
 }
+
+/** What stands between two cells of a table row once it is one line of text. */
+const cellGap = (): Node =>
+  ({ nodeName: '#text', value: ' · ', parentNode: null }) as unknown as Node;
 
 function* ancestors(el: Element): Generator<Element> {
   for (let p = el.parentNode; p && 'tagName' in p; p = p.parentNode) yield p as Element;
