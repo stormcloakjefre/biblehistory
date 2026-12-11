@@ -3875,6 +3875,52 @@ button.link {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.cover-item {
+  position: relative;
+}
+/* Pin (or remove), over the cover's top corner: shown on hover or focus, and always once pinned. */
+.cover-pin {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  color: #f3ecd9;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cover-pin:focus-visible,
+.cover-pin[aria-pressed="true"] {
+  opacity: 1;
+}
+.cover-item:hover .cover-pin {
+  opacity: 1;
+}
+@media (hover: none) {
+  .cover-item .cover-pin {
+    opacity: 0.85;
+  }
+}
+.cover-progress {
+  display: block;
+  height: 3px;
+  margin-top: -0.35rem;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
+  overflow: hidden;
+}
+.cover-progress-bar {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
 .cover-caption {
   display: flex;
   flex-direction: column;
