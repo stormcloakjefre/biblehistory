@@ -65,6 +65,37 @@ describe('Gutenberg HTML importer', () => {
   });
 });
 
+describe('Gutenberg TEI notes', () => {
+  it('turns a closing list of notes into notes on their anchors', () => {
+    const t = doc(`<h2>I</h2><h2>II</h2><h2>III</h2>
+      <p>The vision<a href="#note_2" id="noteref_2"><span>2</span></a> fails.</p>
+      <div id="footnotes"><h1>Footnotes</h1><dl class="tei tei-list-footnotes">
+      <dt><a href="#noteref_2" id="note_2">2.</a></dt><dd>Prov. xxix. 18.</dd></dl></div>`);
+    const texts = t.passages.map((x) => x.text);
+    expect(texts).not.toContain('Prov. xxix. 18.');
+    expect(texts).not.toContain('Footnotes');
+    const p = t.passages.find((x) => x.text.startsWith('The vision'));
+    expect(JSON.stringify(p)).toContain('Prov. xxix. 18.');
+  });
+});
+
+describe('Gutenberg tables', () => {
+  it('makes a row of plain cells one passage, its empty cells left out', () => {
+    const t = doc(`<h2>INDEX</h2><h2>A</h2><h2>B</h2>
+      <table><tr><td>Genesis 1:1</td><td></td><td>i. 113</td></tr>
+      <tr><td>Exodus 3:14</td><td>i. 125</td></tr></table>`);
+    expect(t.passages.map((x) => x.text).filter((x) => x.includes(':'))).toEqual([
+      'Genesis 1:1 · i. 113',
+      'Exodus 3:14 · i. 125',
+    ]);
+  });
+
+  it('reads a cell holding paragraphs as paragraphs', () => {
+    const t = doc('<table><tr><td><p>One paragraph.</p><p>Another.</p></td></tr></table>');
+    expect(t.passages.map((x) => x.text)).toEqual(['One paragraph.', 'Another.']);
+  });
+});
+
 describe('Gutenberg title pages', () => {
   it('does not take a twice-used title-page level for chapters', () => {
     const ed = doc(`

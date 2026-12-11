@@ -399,7 +399,8 @@ export function buildPdfEdition(
     pages.length >= 3 &&
     (edgeCounts.get(s) ?? 0) >= (numbered(s) ? 3 : Math.max(3, pages.length * 0.3));
   const header = (l: Line, p: PdfPage) => {
-    if (!isEdge(l, p)) return false;
+    // "CHAPTER 3" at the top of a page has the shape of a running head.
+    if (!isEdge(l, p) || book.chapter?.test(l.text)) return false;
     const s = shape(l.text);
     if (inBand(l, p)) return repeated(s) || PAGE_NUMBER.test(l.text);
     return numbered(s) && repeated(s);

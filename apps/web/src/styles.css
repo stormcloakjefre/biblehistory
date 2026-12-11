@@ -4078,6 +4078,9 @@ button.link {
 .cover[data-tone="revival"] {
   --base: #8a4a2a;
 }
+.cover[data-tone="reformation"] {
+  --base: #5a3d4a;
+}
 .library-view {
   flex: none;
 }
@@ -4232,6 +4235,9 @@ button.link {
 }
 [data-era="holiness"] {
   --era: #8a4a2a;
+}
+[data-era="renewal"] {
+  --era: #6a3a5a;
 }
 .tl-top {
   position: sticky;

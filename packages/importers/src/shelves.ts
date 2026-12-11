@@ -12,6 +12,7 @@ export const SHELF_ORDER = [
   'Scripture',
   'Ante-Nicene Fathers',
   'Nicene and Later Fathers',
+  'Reformation and Puritans',
   'Church History',
   'Commentaries',
   'Theology',
@@ -23,10 +24,14 @@ export type Shelf = (typeof SHELF_ORDER)[number];
 
 const ANTE_NICENE = /^(anf-|pg-(didache|apostolic-fathers|clement-alex|origen|hippolytus))/;
 const LATER_FATHERS = /^(npnf[12]-|pg-(augustine|chrysostom|boethius))/;
-const HISTORY = /^(schaff-|ia-(gwatkin|ramsay)|pg-(gwatkin|josephus|beaven|forbes|newman))/;
+const REFORMATION =
+  /^pg-(hus|luther|melanchthon|calvin|latimer|knox|foxe|rutherford|baxter|charnock)-/;
+const HISTORY =
+  /^(schaff-|ia-(gwatkin|ramsay)|pg-(gwatkin|josephus|beaven|forbes|newman|daubigne|lindsay))/;
 const BIOGRAPHY =
-  /^(pg-muller-narrative|pg-taylor-retrospect|pg-edwards-brainerd|pg-ryle-whitefield|(pg-)?bunyan-grace)/;
-const REVIVAL = /^(ia-(wigglesworth|simpson|mcpherson)|pg-simpson-days)/;
+  /^(pg-muller-narrative|pg-taylor-retrospect|pg-edwards-brainerd|pg-ryle-whitefield|(pg-)?bunyan-grace|pg-(carey|bonar|paton|goforth|carmichael|smith|aloe|judson|gilmour|livingstone|chalmers|yonge|adams|moravians)-)/;
+const REVIVAL =
+  /^(ia-(wigglesworth|simpson|mcpherson)|pg-simpson-days|pg-(whitefield|hood|tyerman|fox)-|finney-|ia-(cartwright|etter|gordon|bosworth|montgomery|dowie|stead|morgan|welsh))/;
 const THEOLOGY =
   /^(edwards-affections|owen-|(pg-)?torrey-(work-)?holy-spirit|torrey-work-holy-spirit|pg-torrey-fundamentals|ryle-holiness|pg-ryle-(practical|cross)|pg-moody-sovereign-grace)/;
 
@@ -34,6 +39,7 @@ export function shelfOf(e: CatalogueEntry): Shelf {
   if (e.work.kind === 'scripture') return 'Scripture';
   if (ANTE_NICENE.test(e.key)) return 'Ante-Nicene Fathers';
   if (LATER_FATHERS.test(e.key)) return 'Nicene and Later Fathers';
+  if (REFORMATION.test(e.key)) return 'Reformation and Puritans';
   if (HISTORY.test(e.key)) return 'Church History';
   if (e.work.kind === 'commentary') return 'Commentaries';
   if (BIOGRAPHY.test(e.key)) return 'Biography and Missions';
@@ -55,6 +61,12 @@ const SERIES: [RegExp, string][] = [
   [/^ia-gwatkin-early-church-/, 'Early Church History to A.D. 313'],
   [/^schaff-hcc/, 'History of the Christian Church'],
   [/^schaff-creeds/, 'The Creeds of Christendom'],
+  [/^pg-luther-works-/, 'Works of Martin Luther'],
+  [/^pg-luther-genesis-/, 'Luther’s Commentary on Genesis'],
+  [/^pg-calvin-institutes-/, 'Institutes of the Christian Religion'],
+  [/^pg-whitefield-sermons-/, 'The Sermons of George Whitefield'],
+  [/^pg-daubigne-reformation-/, 'History of the Reformation of the Sixteenth Century'],
+  [/^pg-lindsay-reformation-/, 'A History of the Reformation'],
 ];
 
 /** Gives every entry its shelf, its author, and a series where it is one of several volumes. */

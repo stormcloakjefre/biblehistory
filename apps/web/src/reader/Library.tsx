@@ -13,6 +13,7 @@ const SHELVES: [string, string][] = [
   ['Scripture', 'scripture'],
   ['Ante-Nicene Fathers', 'fathers'],
   ['Nicene and Later Fathers', 'fathers'],
+  ['Reformation and Puritans', 'reformation'],
   ['Church History', 'history'],
   ['Commentaries', 'commentary'],
   ['Theology', 'theology'],

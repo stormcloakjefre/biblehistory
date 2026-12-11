@@ -27,9 +27,9 @@ import type { Edition } from '../api.ts';
 import { PanelHeader } from '../PanelHeader.tsx';
 import { openGuide } from './panels.ts';
 
-/** The timeline runs from Pentecost to the middle of the last century. */
+/** The timeline runs from Pentecost to the end of the last century. */
 const START = 30;
-const END = 1950;
+const END = 2000;
 
 /**
  * How much of the strip each era takes. Years are to scale within an era, but
@@ -46,6 +46,7 @@ const WEIGHT: Record<string, number> = {
   awakening: 0.8,
   missions: 1.1,
   holiness: 1.1,
+  renewal: 0.6,
 };
 const TOTAL = TIMELINE_ERAS.reduce((n, e) => n + (WEIGHT[e.id] ?? 1), 0);
 
