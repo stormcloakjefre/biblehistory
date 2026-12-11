@@ -4236,6 +4236,9 @@ button.link {
 [data-era="holiness"] {
   --era: #8a4a2a;
 }
+[data-era="renewal"] {
+  --era: #6a3a5a;
+}
 .tl-top {
   position: sticky;
   top: -1.75rem;

@@ -116,7 +116,7 @@ async function fetchText(entry: CatalogueEntry, from?: string): Promise<Fetched>
       ...edition
     } = await parsePdf(bytes, {
       ...entry.pdf,
-      chapter: new RegExp(entry.pdf.chapter),
+      chapter: entry.pdf.chapter ? new RegExp(entry.pdf.chapter) : undefined,
     });
     return {
       original: { bytes, filename, mediaType: 'application/pdf' },

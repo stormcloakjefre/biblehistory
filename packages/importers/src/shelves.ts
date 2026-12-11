@@ -29,9 +29,9 @@ const REFORMATION =
 const HISTORY =
   /^(schaff-|ia-(gwatkin|ramsay)|pg-(gwatkin|josephus|beaven|forbes|newman|daubigne|lindsay))/;
 const BIOGRAPHY =
-  /^(pg-muller-narrative|pg-taylor-retrospect|pg-edwards-brainerd|pg-ryle-whitefield|(pg-)?bunyan-grace|pg-(carey|bonar|paton|goforth|carmichael)-)/;
+  /^(pg-muller-narrative|pg-taylor-retrospect|pg-edwards-brainerd|pg-ryle-whitefield|(pg-)?bunyan-grace|pg-(carey|bonar|paton|goforth|carmichael|smith|aloe|judson|gilmour|livingstone|chalmers|yonge|adams|moravians)-)/;
 const REVIVAL =
-  /^(ia-(wigglesworth|simpson|mcpherson)|pg-simpson-days|pg-(whitefield|hood|tyerman)-|finney-)/;
+  /^(ia-(wigglesworth|simpson|mcpherson)|pg-simpson-days|pg-(whitefield|hood|tyerman|fox)-|finney-|ia-(cartwright|etter|gordon|bosworth|montgomery|dowie|stead|morgan|welsh))/;
 const THEOLOGY =
   /^(edwards-affections|owen-|(pg-)?torrey-(work-)?holy-spirit|torrey-work-holy-spirit|pg-torrey-fundamentals|ryle-holiness|pg-ryle-(practical|cross)|pg-moody-sovereign-grace)/;
 

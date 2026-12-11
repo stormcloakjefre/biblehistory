@@ -12,7 +12,7 @@ export interface CatalogueEntry {
   key: string;
   format: 'usfm-zip' | 'thml' | 'gutenberg-html' | 'archive-pdf';
   /** For a scanned book (archive-pdf): where its text is and how chapters are marked. */
-  pdf?: { textFrom: number; textTo: number; chapter: string; titles: string[] };
+  pdf?: { textFrom: number; textTo: number; chapter?: string; titles?: string[] };
   sourceUrl: string;
   /** The source's own cover picture, if it has one (shown on the library shelf). */
   coverUrl?: string;
@@ -834,10 +834,12 @@ const archive = (
   key: string,
   w: { title: string; date: string; author: string; died: number; abbr: string; edition: string },
   pdf: NonNullable<CatalogueEntry['pdf']>,
+  /** The scan's file name, when the Archive did not name it after the item. */
+  file = `${id}.pdf`,
 ): CatalogueEntry => ({
   key: `ia-${key}`,
   format: 'archive-pdf',
-  sourceUrl: `https://archive.org/download/${id}/${id}.pdf`,
+  sourceUrl: `https://archive.org/download/${id}/${encodeURIComponent(file)}`,
   // The Archive's picture of the item: the scan's first page, its cover.
   coverUrl: `https://archive.org/services/img/${id}`,
   terms: { url: `https://archive.org/details/${id}` },
@@ -1832,6 +1834,302 @@ const WAVE_NINE: CatalogueEntry[] = [
   }),
 ];
 CATALOGUE.push(...WAVE_NINE);
+
+/**
+ * Wave ten: missions, and the healing and revival writers of the late 1800s
+ * and early 1900s (the people Roberts Liardon's God's Generals tells of)
+ * whose own books are now public domain.
+ */
+const PATON = {
+  author: 'John G. Paton',
+  died: 1907,
+  kind: 'theology' as const,
+  editor: 'edited by James Paton (died 1906)',
+};
+const ETTER = { author: 'Maria Woodworth-Etter', died: 1924 };
+const FOX = {
+  author: 'George Fox',
+  died: 1691,
+  kind: 'theology' as const,
+  editor: 'introduction by Daniel Pickard (died 1905)',
+};
+const WAVE_TEN: CatalogueEntry[] = [
+  pg(2056, 'smith-carey', {
+    kind: 'theology',
+    title: 'The Life of William Carey, Shoemaker and Missionary',
+    author: 'George Smith',
+    died: 1919,
+    date: '1885',
+    abbr: 'Smith, Carey',
+  }),
+  pg(35873, 'smith-martyn', {
+    kind: 'theology',
+    title: 'Henry Martyn, Saint and Scholar',
+    author: 'George Smith',
+    died: 1919,
+    date: '1892',
+    abbr: 'Smith, Martyn',
+  }),
+  pg(76355, 'aloe-duff', {
+    kind: 'theology',
+    title: 'The Story of Dr. Duff',
+    author: 'A. L. O. E. (Charlotte Maria Tucker)',
+    died: 1893,
+    date: '1890',
+    abbr: 'Story of Dr. Duff',
+  }),
+  pg(29427, 'carmichael-lotus-buds', {
+    kind: 'theology',
+    title: 'Lotus Buds',
+    author: 'Amy Carmichael',
+    died: 1951,
+    date: '1909',
+    abbr: 'Carmichael, Lotus Buds',
+  }),
+  pg(70894, 'judson-life', {
+    kind: 'theology',
+    title: 'The Life of Adoniram Judson',
+    author: 'Edward Judson',
+    died: 1914,
+    date: '1883',
+    abbr: 'Life of Judson',
+  }),
+  pg(31525, 'gilmour-mongolia', {
+    kind: 'theology',
+    title: 'James Gilmour of Mongolia: His Diaries, Letters, and Reports',
+    author: 'James Gilmour',
+    died: 1891,
+    date: '1892',
+    abbr: 'Gilmour of Mongolia',
+    editor: 'edited by Richard Lovett (died 1904)',
+  }),
+  pg(43514, 'goforth-chinese-diamonds', {
+    kind: 'theology',
+    title: 'Chinese Diamonds for the King of Kings',
+    author: 'Rosalind Goforth',
+    died: 1942,
+    date: '1920',
+    abbr: 'Chinese Diamonds',
+  }),
+  pg(1039, 'livingstone-travels', {
+    kind: 'theology',
+    title: 'Missionary Travels and Researches in South Africa',
+    author: 'David Livingstone',
+    died: 1873,
+    date: '1857',
+    abbr: 'Livingstone, Travels',
+  }),
+  pg(8906, 'livingstone-slessor', {
+    kind: 'theology',
+    title: 'Mary Slessor of Calabar: Pioneer Missionary',
+    author: 'W. P. Livingstone',
+    died: 1950,
+    date: '1915',
+    abbr: 'Mary Slessor',
+  }),
+  pg(71542, 'paton-missionary-1', {
+    ...PATON,
+    title: 'John G. Paton, Missionary to the New Hebrides, Volume 1',
+    date: '1889',
+    abbr: 'Paton 1',
+  }),
+  pg(75800, 'paton-missionary-2', {
+    ...PATON,
+    title: 'John G. Paton, Missionary to the New Hebrides, Volume 2',
+    date: '1889',
+    abbr: 'Paton 2',
+  }),
+  pg(74994, 'paton-missionary-3', {
+    ...PATON,
+    title: 'John G. Paton, Missionary to the New Hebrides, Volume 3',
+    date: '1898',
+    abbr: 'Paton 3',
+  }),
+  pg(17694, 'chalmers-new-guinea', {
+    kind: 'theology',
+    title: 'Adventures in New Guinea',
+    author: 'James Chalmers',
+    died: 1901,
+    date: '1886',
+    abbr: 'Chalmers, New Guinea',
+  }),
+  pg(4952, 'yonge-patteson', {
+    kind: 'theology',
+    title: 'Life of John Coleridge Patteson, Missionary Bishop of the Melanesian Islands',
+    author: 'Charlotte M. Yonge',
+    died: 1901,
+    date: '1874',
+    abbr: 'Life of Patteson',
+  }),
+  pg(79004, 'adams-eliot', {
+    kind: 'theology',
+    title: 'The Life of John Eliot',
+    author: 'Nehemiah Adams',
+    died: 1878,
+    date: '1847',
+    abbr: 'Life of Eliot',
+  }),
+  pg(75559, 'fox-journal-1', {
+    ...FOX,
+    title: 'The Journal of George Fox, Volume 1',
+    date: '1694',
+    abbr: 'Fox, Journal 1',
+  }),
+  pg(75590, 'fox-journal-2', {
+    ...FOX,
+    title: 'The Journal of George Fox, Volume 2',
+    date: '1694',
+    abbr: 'Fox, Journal 2',
+  }),
+  archive(
+    'autobiographyofp0000unse',
+    'cartwright-autobiography',
+    {
+      title: 'Autobiography of Peter Cartwright, the Backwoods Preacher',
+      date: '1856',
+      author: 'Peter Cartwright',
+      died: 1872,
+      abbr: 'Cartwright',
+      edition: 'New York, 1857',
+    },
+    { textFrom: 22, textTo: 530, chapter: '^CHAPTER\\s+[IVXL1]+' },
+  ),
+  archive(
+    'actsofholyghosto0000ette',
+    'etter-acts',
+    {
+      ...ETTER,
+      title: 'Acts of the Holy Ghost',
+      date: '1912',
+      abbr: 'Acts of the Holy Ghost',
+      edition: 'Dallas, 1912',
+    },
+    { textFrom: 24, textTo: 583, chapter: '^CHAPTER\\s+[IVXLC]+' },
+  ),
+  archive(
+    'signswondersgodw0000wood',
+    'etter-signs-wonders',
+    {
+      ...ETTER,
+      title: 'Signs and Wonders God Wrought in the Ministry for Forty Years',
+      date: '1916',
+      abbr: 'Signs and Wonders',
+      edition: 'Indianapolis, 1916',
+    },
+    { textFrom: 24, textTo: 590, chapter: '^_?\\s*CHAPTER\\s+[IVXLC]+' },
+  ),
+  archive(
+    'ministryofhealin00gord',
+    'gordon-ministry-healing',
+    {
+      title: 'The Ministry of Healing: Miracles of Cure in All Ages',
+      date: '1882',
+      author: 'A. J. Gordon',
+      died: 1895,
+      abbr: 'Ministry of Healing',
+      edition: 'Boston, 1882',
+    },
+    { textFrom: 12, textTo: 248 },
+  ),
+  archive(
+    'christhealerserm00bosw_0',
+    'bosworth-christ-healer',
+    {
+      title: 'Christ the Healer: Sermons on Divine Healing',
+      date: '1924',
+      author: 'F. F. Bosworth',
+      died: 1958,
+      abbr: 'Christ the Healer',
+      edition: 'First edition, 1924 (Library of Congress copy)',
+    },
+    { textFrom: 14, textTo: 203 },
+  ),
+  archive(
+    'secretsofvictory00montrich',
+    'montgomery-secrets-victory',
+    {
+      title: 'Secrets of Victory',
+      date: '1921',
+      author: 'Carrie Judd Montgomery',
+      died: 1946,
+      abbr: 'Secrets of Victory',
+      edition: 'Oakland, 1921',
+    },
+    { textFrom: 8, textTo: 170, chapter: '^CHAPTER\\s+[IVXL]+' },
+  ),
+  archive(
+    'americanfirstfru00leavrich',
+    'dowie-first-fruits',
+    {
+      title: 'American First-Fruits',
+      date: '1889',
+      author: 'John Alexander Dowie',
+      died: 1907,
+      abbr: 'American First-Fruits',
+      edition: 'Second edition, San Francisco, 1889',
+    },
+    { textFrom: 9, textTo: 153 },
+  ),
+  archive(
+    'MN41536ucmf_1',
+    'stead-welsh-revival',
+    {
+      title: 'The Welsh Revival',
+      date: '1905',
+      author: 'W. T. Stead',
+      died: 1912,
+      abbr: 'Stead, Welsh Revival',
+      edition: 'Boston, 1905',
+    },
+    { textFrom: 16, textTo: 100, chapter: '^CHAPTER\\s+[IVX]+' },
+  ),
+  archive(
+    'lessons-of-the-welsh-revival-g-campbell-morgan',
+    'morgan-welsh-revival',
+    {
+      title: 'Lessons of the Welsh Revival',
+      date: '1905',
+      author: 'G. Campbell Morgan',
+      died: 1945,
+      abbr: 'Morgan, Welsh Revival',
+      edition: '1905 text, reprinted 2022',
+    },
+    {
+      textFrom: 6,
+      textTo: 39,
+      chapter: '^CHAPTER \\d+',
+      titles: [
+        'Lessons of the Welsh Revival',
+        'It Is Pentecost Continued',
+        'Evan Roberts',
+        'Particularities of This Movement',
+        'What Is the Origin of the Movement?',
+        'Down in One of the Mines',
+        'The Essential Notes',
+        'The Effects Produced upon the Converts',
+        'Our Own Lessons',
+        'The Great Values of This Movement',
+        'The Church of God Needs Three Things',
+        'The True Attitude',
+      ],
+    },
+    'Lessons-of-the-Welsh-Revival-Print.pdf',
+  ),
+  archive(
+    'storyofwelshrevi0000unse',
+    'welsh-revival-eyewitnesses',
+    {
+      title: 'The Story of the Welsh Revival as Told by Eyewitnesses',
+      date: '1905',
+      author: 'Evan Roberts, G. Campbell Morgan, W. T. Stead and others',
+      died: 1951,
+      abbr: 'Welsh Revival Eyewitnesses',
+      edition: 'New York: Fleming H. Revell, 1905',
+    },
+    { textFrom: 14, textTo: 103 },
+  ),
+];
+CATALOGUE.push(...WAVE_TEN);
 
 arrangeShelves(CATALOGUE);
 
